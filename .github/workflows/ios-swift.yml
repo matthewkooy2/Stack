@@ -57,7 +57,7 @@ jobs:
         run: echo 'No pending automatic native upload.'
       - name: Install XcodeGen
         if: steps.affected.outputs.native != 'false'
-        run: brew install xcodegen
+        uses: ./.github/actions/xcodegen
       - name: Verify identical native tree
         if: steps.affected.outputs.native != 'false'
         id: reuse

@@ -4,8 +4,11 @@ Run: python -m unittest tests.test_shared_locks -v
 Prevents duplicate records and lost revision checks when the old and new API
 copies overlap during a blue-green deploy.
 """
+import os
+import sys
 import threading
 import time
+import types
 import unittest
 from unittest.mock import patch
 
@@ -154,12 +157,37 @@ class Turns(unittest.TestCase):
 
         backend = PostgresBackend(open_store=no_database)
         turn = SharedTurn("account:a", backend)
-        with self.assertLogs("core.shared_locks", "WARNING"):
+        with self.assertNoLogs("core.shared_locks", "WARNING"):
             with turn:
                 pass
-        with turn:
-            pass
-        self.assertEqual(len(opened), 1, "retries are spaced out after a failure")
+            with turn:
+                pass
+        self.assertEqual(len(opened), 1, "an unconfigured database is not retried")
+
+    def test_database_address_comes_only_from_jac_db_url(self):
+        calls = []
+
+        class FakePgload:
+            @staticmethod
+            def connect(user, **kwargs):
+                calls.append((user, kwargs))
+                return object()
+
+        fake_modules = {"jaclang": types.ModuleType("jaclang"), "jaclang.data": types.ModuleType("jaclang.data"),
+                        "jaclang.data.pgload": FakePgload}
+        with patch.dict(sys.modules, fake_modules):
+            with patch.dict(os.environ, {"JAC_DB_URL": ""}):
+                self.assertIsNone(shared_locks._open_store())
+            with patch.dict(os.environ, {"JAC_DB_URL": "postgresql://stack:p%40ss@db:5432/stack"}):
+                self.assertIsNotNone(shared_locks._open_store())
+            with patch.dict(os.environ, {"JAC_DB_URL": "sqlite:///tmp/x"}):
+                with self.assertRaises(ValueError):
+                    shared_locks._open_store()
+        self.assertEqual(len(calls), 1)
+        user, kwargs = calls[0]
+        self.assertEqual(user, "stack")
+        self.assertEqual((kwargs["host"], kwargs["port"], kwargs["database"], kwargs["password"]),
+                         ("db", 5432, "stack", "p@ss"))
 
     def test_lock_query_failure_falls_back_without_failing_the_request(self):
         class Broken:
@@ -197,6 +225,27 @@ class Turns(unittest.TestCase):
                 with turn:
                     self.assertFalse(turn._shared)
         self.assertIn("account:a", "".join(logs.output))
+
+    def test_acquire_with_timeout_behaves_like_rlock(self):
+        db = FakeDatabase()
+        turn = SharedTurn("account:a", PostgresBackend(open_store=db.session))
+        held = threading.Event()
+        release = threading.Event()
+
+        def hold():
+            with turn:
+                held.set()
+                release.wait(5)
+
+        worker = threading.Thread(target=hold)
+        worker.start()
+        self.assertTrue(held.wait(5))
+        self.assertFalse(turn.acquire(timeout=0.05))
+        release.set()
+        worker.join(5)
+        self.assertTrue(turn.acquire(timeout=1))
+        turn.release()
+        self.assertEqual(db.owners, {})
 
     def test_local_backend_never_touches_postgres(self):
         turn = SharedTurn("sweep", LocalBackend())

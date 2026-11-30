@@ -13,9 +13,9 @@ another thread in the same process from releasing a different turn.
 
 Data correctness does not depend on these locks. Every write still runs in a
 SERIALIZABLE transaction that the runtime retries on conflict. The locks keep
-read-modify-write sequences from conflicting often. So if Postgres is not
-configured or the lock connection fails, a turn falls back to the in-process lock
-alone (today's behavior) and logs a warning, rather than failing the request.
+read-modify-write sequences from conflicting often. So if JAC_DB_URL is not set
+(local development and tests, which run one process), or the lock connection
+fails, a turn uses the in-process lock alone and does not fail the request.
 
 Set STACK_SHARED_LOCKS=0 to use in-process locks only.
 """
@@ -59,27 +59,40 @@ class _Connection:
         self._conn.close()
 
 
+def _database_url():
+    """The explicitly configured database, as deployments set it for the runtime."""
+    return os.environ.get("JAC_DB_URL", "")
+
+
 def _open_store():
-    """A new connection to the database the runtime uses, or None.
+    """A new connection to the JAC_DB_URL database, or None when it is not set.
 
-    This deliberately avoids PgStore: its pool checkout, schema readiness and
-    reconnect callback can provision, restart or reap the runtime's own database
-    sessions. The lock connection only ever runs advisory lock statements.
+    The address comes only from JAC_DB_URL. Asking the runtime (shared_store())
+    can provision or lease its embedded database, and doing that inside a request
+    waited on the request's own open transaction until Postgres ended it. Local
+    development and tests use the embedded database without JAC_DB_URL, so they
+    get in-process turns, which is all a single process needs.
+
+    This is a plain wire connection, not a PgStore: the lock connection must not
+    share the runtime's pool or reconnect callback. It only runs advisory lock
+    statements.
     """
-    from jaclang.server.shared_store import shared_store
-
-    info = getattr(shared_store(), "conninfo", None)
-    if info is None:
+    url = _database_url()
+    if not url:
         return None
+    from urllib.parse import unquote, urlsplit
+
+    parts = urlsplit(url)
+    if parts.scheme not in ("postgres", "postgresql") or not parts.hostname:
+        raise ValueError("JAC_DB_URL is not a postgresql:// URL with a host")
     from jaclang.data.pgload import connect
 
     return _Connection(connect(
-        info.user,
-        host=info.host or None,
-        port=info.port,
-        unix_socket_dir=info.unix_socket_dir,
-        database=info.database,
-        password=info.password or None,
+        unquote(parts.username or ""),
+        host=parts.hostname,
+        port=parts.port or 5432,
+        database=unquote(parts.path.lstrip("/")) or "postgres",
+        password=unquote(parts.password) if parts.password else None,
         timeout=10,
         startup_params={"application_name": "stack-write-turns"},
     ))
@@ -128,7 +141,9 @@ class PostgresBackend:
                     self._degrade(repr(error))
                     return None
                 if self._store is None:
-                    self._degrade("no Postgres database is configured")
+                    # No shared database is configured; that does not change while
+                    # the process runs, so stay with in-process turns quietly.
+                    self._unavailable_until = float("inf")
                     return None
             try:
                 rows = self._store.rows(sql, {"k": str(key)})
@@ -188,8 +203,10 @@ class SharedTurn:
         self._depth = 0
         self._shared = False
 
-    def __enter__(self):
-        self._local.acquire()
+    def acquire(self, blocking=True, timeout=-1):
+        """Take the turn, like RLock.acquire. The timeout covers the in-process lock."""
+        if not self._local.acquire(blocking, timeout):
+            return False
         try:
             if self._depth == 0:
                 self._shared = self._backend.acquire(self.key, self.name)
@@ -197,9 +214,9 @@ class SharedTurn:
         except BaseException:
             self._local.release()
             raise
-        return self
+        return True
 
-    def __exit__(self, kind, value, traceback):
+    def release(self):
         try:
             self._depth -= 1
             if self._depth == 0 and self._shared:
@@ -207,6 +224,13 @@ class SharedTurn:
                 self._backend.release(self.key, self.name)
         finally:
             self._local.release()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, kind, value, traceback):
+        self.release()
         return False
 
 

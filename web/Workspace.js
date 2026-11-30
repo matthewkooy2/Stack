@@ -30,16 +30,25 @@ function useTask() {
  }
  return {busy, error, notice, perform};
 }
-function Messages({task}) { return h('div', {'aria-live': 'polite'}, task.error && h('p', {className: 'error', role: 'alert'}, task.error), task.notice && h('p', {className: 'notice', role: 'status'}, task.notice)); }
+export function Toast({text, onDone}) {
+ const [shown, setShown] = useState(text), done = useRef(onDone);
+ done.current = onDone;
+ useEffect(() => { setShown(text); if (!text) return; const timer = setTimeout(() => { setShown(''); done.current?.(); }, 5000); return () => clearTimeout(timer); }, [text]);
+ const close = () => { setShown(''); done.current?.(); };
+ return h('div', {className: 'toast-region', role: 'status', 'aria-live': 'polite'}, shown && h('div', {className: 'toast'}, h('span', {}, shown), h('button', {type: 'button', className: 'toast-close', onClick: close, 'aria-label': 'Dismiss message'}, '×')));
+}
+function Messages({task}) { return h(React.Fragment, {}, h('div', {'aria-live': 'polite'}, task.error && h('p', {className: 'error', role: 'alert'}, task.error)), h(Toast, {text: task.notice})); }
 function Icon({name}) {
  const paths = {
   Jobs: 'M4 6h16v15H4z M9 6V3h6v3 M4 11h16 M10 11v3h4v-3',
   Applications: 'M7 3h10v3H7z M6 5H4v16h16V5h-2 M8 11h8 M8 16h5',
   Network: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M19 15a4 4 0 0 1 3 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M16 3a4 4 0 0 1 0 8',
   Resume: 'M14 2H4v20h16V8z M14 2v6h6 M8 13h8 M8 17h6',
-  Prep: 'M12 3 2 8l10 5 10-5z M6 10v7l6 4 6-4v-7 M22 8v8'
+  Prep: 'M12 3 2 8l10 5 10-5z M6 10v7l6 4 6-4v-7 M22 8v8',
+  Agents: 'M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z',
+  Refresh: 'M20 12a8 8 0 1 1-2.34-5.66 M20 4v5h-5'
  };
- return h('svg', {width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true}, h('path', {d: paths[name]}));
+ return h('svg', {width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true}, h('path', {d: paths[name]}));
 }
 const groupFor = page => ['Practice', 'Interview'].includes(page) ? 'Prep' : page === 'Bullet bank' ? 'Resume' : ['Activity', 'Features'].includes(page) ? 'Agents' : page;
 const destination = label => ({Prep: 'Practice', Agents: 'Activity'})[label] || label;
@@ -53,17 +62,20 @@ export function Navigation({page, onNavigate, snapshot, busy, onRefresh}) {
  useEffect(() => { if (first.current) { first.current = false; return; } title.current?.focus(); }, [page]);
  function go(next) { if (next === page) return; location.hash = encodeURIComponent(next); callback.current(next); }
  const attention = snapshot.agents?.attention || snapshot.agents?.needs_input || 0;
+ const name = (snapshot.profile?.name || '').trim(), initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+ const subnav = (label, items) => h('nav', {className: 'subnav', 'aria-label': label}, ...items.map(([p, text]) => button(text, () => go(p), {key: p, className: page === p ? 'active' : '', 'aria-current': page === p ? 'page' : undefined})));
  return h(React.Fragment, {},
   h('a', {href: '#workspace-content', className: 'skip-link'}, 'Skip to content'),
-  h('header', {className: 'app-header'}, h('span', {className: 'brand', 'aria-label': 'Stack'}, 'stack'), h('div', {className: 'header-actions'},
-   button('Refresh', onRefresh, {disabled: busy, 'aria-label': 'Refresh account data'}),
-   button('Agents' + (attention ? ' · ' + attention : ''), () => go('Activity'), {'aria-current': group === 'Agents' ? 'page' : undefined}),
-   button(snapshot.profile?.name?.split(' ')[0] || 'Profile', () => go('Account'), {className: 'profile-button', 'aria-label': 'Open profile and settings', 'aria-current': page === 'Account' ? 'page' : undefined}))),
-  h('nav', {className: 'main-nav', 'aria-label': 'Main navigation'}, ...tabs.map(label => button(h(React.Fragment, {}, h(Icon, {name: label}), h('span', {}, label)), () => go(destination(label)), {key: label, className: group === label ? 'active' : '', 'aria-current': group === label ? 'page' : undefined}))),
-  h('div', {className: 'page-heading', id: 'workspace-content', tabIndex: -1, ref: title}, h('p', {className: 'eyebrow'}, 'Your next chapter'), h('h1', {}, group === 'Account' ? 'Your profile' : group), h('p', {}, ({Jobs: 'Find your next move.', Applications: 'Every opportunity, in one place.', Network: 'Your presence. Your people.', Resume: 'Your experience, ready to share.', Prep: 'A little practice. A lot more confidence.', Agents: 'Progress, with you in control.', Account: 'Preferences that follow you across devices.'})[group])),
-  group === 'Prep' && h('nav', {className: 'subnav', 'aria-label': 'Prep tools'}, ...['Practice', 'Interview'].map(p => button(p === 'Interview' ? 'Mock interview' : p, () => go(p), {key: p, className: page === p ? 'active' : '', 'aria-current': page === p ? 'page' : undefined}))),
-  group === 'Agents' && h('nav', {className: 'subnav', 'aria-label': 'Agent tools'}, ...['Activity', 'Features'].map(p => button(p === 'Activity' ? 'Tasks & activity' : 'Available features', () => go(p), {key: p, className: page === p ? 'active' : ''}))),
-  group === 'Resume' && h('nav', {className: 'subnav', 'aria-label': 'Resume tools'}, button('Your resumes', () => go('Resume'), {className: page === 'Resume' ? 'active' : ''}), button('Experience bank', () => go('Bullet bank'), {className: page === 'Bullet bank' ? 'active' : ''})));
+  h('header', {className: 'app-header'}, h('span', {className: 'brand', 'aria-label': 'Stack'}, 'stack'),
+   h('nav', {className: 'main-nav', 'aria-label': 'Main navigation'}, ...tabs.map(label => button(h(React.Fragment, {}, h(Icon, {name: label}), h('span', {}, label)), () => go(destination(label)), {key: label, className: group === label ? 'active' : '', 'aria-current': group === label ? 'page' : undefined}))),
+   h('div', {className: 'header-actions'},
+    button(h(React.Fragment, {}, h(Icon, {name: 'Agents'}), h('span', {className: 'label'}, 'Agents'), attention ? h('span', {className: 'count'}, attention) : null), () => go('Activity'), {className: 'agents-button' + (group === 'Agents' ? ' active' : ''), 'aria-label': 'Agents' + (attention ? `, ${attention} need you` : ''), 'aria-current': group === 'Agents' ? 'page' : undefined}),
+    button(h(React.Fragment, {}, h(Icon, {name: 'Refresh'}), h('span', {className: 'label'}, busy ? 'Refreshing…' : 'Refresh')), onRefresh, {className: 'refresh-button', disabled: busy, 'aria-label': 'Refresh account data'}),
+    button(h(React.Fragment, {}, h('span', {className: 'avatar', 'aria-hidden': true}, initials || '?'), h('span', {className: 'profile-text'}, h('strong', {}, name || 'Profile'), h('span', {}, 'Profile & settings'))), () => go('Account'), {className: 'profile-button' + (page === 'Account' ? ' active' : ''), 'aria-label': 'Open profile and settings', 'aria-current': page === 'Account' ? 'page' : undefined}))),
+  h('div', {className: 'page-heading', id: 'workspace-content', tabIndex: -1, ref: title}, h('h1', {}, group === 'Account' ? 'Your profile' : group), h('p', {}, ({Jobs: 'Find your next move.', Applications: 'Every opportunity, in one place.', Network: 'Your presence. Your people.', Resume: 'Your experience, ready to share.', Prep: 'A little practice. A lot more confidence.', Agents: 'Progress, with you in control.', Account: 'Preferences that follow you across devices.'})[group])),
+  group === 'Prep' && subnav('Prep tools', [['Practice', 'Practice'], ['Interview', 'Mock interview']]),
+  group === 'Agents' && subnav('Agent tools', [['Activity', 'Tasks & activity'], ['Features', 'Available features']]),
+  group === 'Resume' && subnav('Resume tools', [['Resume', 'Your resumes'], ['Bullet bank', 'Experience bank']]));
 }
 export function WorkspacePages({page, snapshot, onSnapshot, onNavigate, onRun, onSession, refreshTick}) {
  const [visited, setVisited] = useState(new Set());
@@ -133,7 +145,7 @@ function Applications({snapshot, onSnapshot, onNavigate, onRun, onSession}) {
  const [filter, setFilter] = useState('All'), [selected, setSelected] = useState(''), [query, setQuery] = useState(''), [view, setView] = useState('Applications');
  const all = [...(snapshot.applications || [])].sort((a, b) => b.created_at - a.created_at), app = all.find(a => a.id === selected);
  const rows = all.filter(a => (filter === 'All' || a.status === filter) && `${a.job.title} ${a.job.company}`.toLowerCase().includes(query.toLowerCase()));
- return h('section', {'aria-label': 'Your applications'}, h('div', {className: 'toolbar'}, ...['Applications', 'Calendar', 'Follow-ups'].map(v => button(v, () => setView(v), {key: v, className: view === v ? 'active' : '', 'aria-pressed': view === v}))),
+ return h('section', {'aria-label': 'Your applications'}, h('nav', {className: 'subnav', 'aria-label': 'Application views'}, ...['Applications', 'Calendar', 'Follow-ups'].map(v => button(v, () => setView(v), {key: v, className: view === v ? 'active' : '', 'aria-pressed': view === v}))),
   view === 'Follow-ups' ? h(Reminders, {snapshot, onSnapshot}) : view === 'Calendar' ? h(Calendar, {snapshot}) : h('div', {className: 'split-view'}, h('div', {}, h(Field, {label: 'Search applications', type: 'search', value: query, onChange: setQuery}), h(Field, {label: 'Status', value: filter, options: ['All', ...new Set(all.map(a => a.status).filter(Boolean))], onChange: setFilter}),
    rows.length ? h('div', {className: 'row-list'}, ...rows.map(a => button(h(React.Fragment, {}, h('strong', {}, a.job.title), h('span', {}, `${a.job.company} · ${a.status}${a.demo ? ' · Demo' : ''}`)), () => setSelected(a.id), {key: a.id, className: 'list-row' + (selected === a.id ? ' selected' : ''), 'aria-pressed': selected === a.id}))) : h(Empty, {title: all.length ? 'No matches.' : 'Nothing saved yet.', detail: 'Roles you save from Jobs appear here.', action: button('Find jobs', () => onNavigate('Jobs'))})),
    app ? h(ApplicationDetail, {key: app.id, app, snapshot, onSnapshot, onRun, onSession, onClose: () => setSelected('')}) : all.length > 0 && h(Empty, {title: 'Choose an application.', detail: 'Review the role, add notes, or plan your follow-up.'})));

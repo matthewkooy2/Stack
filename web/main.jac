@@ -8,7 +8,7 @@ import from "react" { useRef }
 import from .Feedback { AgentFeedback }
 import from .BulletBank { BulletBank }
 import from "./Interview.js" { Interview }
-import from "./Workspace.js" { Navigation, WorkspacePages, NetworkTools, AgentControls }
+import from "./Workspace.js" { Navigation, WorkspacePages, NetworkTools, AgentControls, Toast }
 
 def:pub app -> JsxElement {
     has logged: bool = False, username: str = "", password: str = "", invite: str = "", error: str = "", notice: str = "",
@@ -205,10 +205,10 @@ def:pub app -> JsxElement {
         try { await rpc("account_delete",{"username":username,"password":deletePassword});signout();notice="Your account and active data were deleted."; }
         except Exception as e { error=errorText(e); }
     }
-    <main>
+    <main className={"signed-in" if logged else "signed-out"}>
         <Poll onTick={poll}/>
         {<Navigation page={page} onNavigate={lambda (next: str) { page=next; }} snapshot={snapshot} busy={busy} onRefresh={refreshAccount}/> if logged else <header className="access-header"><span className="brand">stack</span><span>Your next chapter.</span></header>}
-        {<p className="error" role="alert">{error}</p> if error else <div/>}{<p className="notice" role="status">{notice}</p> if notice else <div/>}
+        {<p className="error" role="alert">{error}</p> if error else <div/>}<Toast text={notice} onDone={lambda { notice=""; }}/>
         {<section className="login"><h2>Checking your sign-in…</h2></section> if starting else (<section className="login"><h2>{"Join Stack" if signup else "Welcome back"}</h2>{<p>Sign in to the same Stack account you used to start connecting Google. Your connection will finish after sign-in.</p> if oauth.get("code") else <span/>}
             {<div><button className="apple-signin" disabled={busy} onClick={appleLogin}>Continue with Apple</button><button className="google-signin" disabled={busy} onClick={lambda { googleLogin(); }}>Continue with Google</button><p>Google sign-in uses your basic identity. Gmail and Calendar are optional.</p><p>Already use Stack? Sign in with your password, then choose “Link Google sign-in” in Account to keep your data.</p><label>Username<input autoComplete="username" value={username} onChange={lambda (e: any) { username=e.target.value; }}/></label><label>Password<input type="password" autoComplete={"new-password" if signup else "current-password"} value={password} onChange={lambda (e: any) { password=e.target.value; }}/></label></div> if not sessionReady else <p>You are signed in. Accept your invitation to open Stack.</p>}
             <label>Invitation (first visit)<input value={invite} onChange={lambda (e: any) { invite=e.target.value; }}/></label><button className="primary" disabled={busy} onClick={acceptInvitation if sessionReady else signin}>{"Accept invitation" if sessionReady else "Continue"}</button>

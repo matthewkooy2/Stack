@@ -5,7 +5,11 @@ Login supports Stack password, Google, and [configured Apple web sign-in](APPLE_
 Run `make dev` after setup and open http://127.0.0.1:8080. Rebuild browser assets
 with `scripts/jac build --as client workspace` after source changes; ordinary
 contributor setup also builds them. The browser uses the current native iOS
-navigation order and the blue, warm-white visual style in `ios/UI_STYLE.md`.
+navigation order and the blue palette in `ios/UI_STYLE.md`, in light and dark.
+At 1024px and wider the tabs, Agents, Refresh and the profile sit in a left
+sidebar; narrower windows use a header with tabs below it, and phones keep the
+bottom tab bar. Confirmations appear as a dismissible pop-up for five seconds;
+errors stay inline.
 
 - **Jobs:** saved search and profile defaults, filters, full employer text, save,
   pass, pagination, and employer links. Saving creates a Ready to apply record.

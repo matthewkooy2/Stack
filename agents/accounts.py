@@ -4,15 +4,16 @@ import json
 from pathlib import Path
 import secrets
 import shutil
-import threading
 
+from core.shared_locks import turn
 from jaclang.server.shared_store import shared_store
 from jaclang.scale.sso import oauth_session
 from jaclang.scale.sso.google import GoogleSSOProvider
 from jaclang.scale.sso.provider import SSOUserInfo
 from jaclang.server.serving.client import arequest
 
-_identity_lock = threading.RLock()
+# Shared across API processes, so two copies cannot create one email's account twice.
+_identity_lock = turn("identity")
 _original_complete = oauth_session.complete_identity
 _installed = False
 

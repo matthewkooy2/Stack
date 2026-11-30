@@ -7,6 +7,7 @@ copies overlap during a blue-green deploy.
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 from core import shared_locks
 from core.shared_locks import LocalBackend, PostgresBackend, SharedTurn, lock_key
@@ -170,6 +171,32 @@ class Turns(unittest.TestCase):
             with turn:
                 entered = True
         self.assertTrue(entered)
+
+    def test_failed_connection_is_closed_so_its_locks_are_released(self):
+        closed = []
+
+        class Dropping:
+            def rows(self, sql, params):
+                raise ConnectionError("connection reset")
+
+            def close(self):
+                closed.append(1)
+
+        with self.assertLogs("core.shared_locks", "WARNING"):
+            with SharedTurn("account:a", PostgresBackend(open_store=Dropping)):
+                pass
+        self.assertEqual(closed, [1])
+
+    def test_waiting_on_another_process_is_bounded(self):
+        db = FakeDatabase()
+        holder = PostgresBackend(open_store=db.session)
+        self.assertTrue(holder.acquire(lock_key("account:a")))
+        with patch.object(shared_locks, "_MAX_WAIT", 0.05):
+            turn = SharedTurn("account:a", PostgresBackend(open_store=db.session))
+            with self.assertLogs("core.shared_locks", "WARNING") as logs:
+                with turn:
+                    self.assertFalse(turn._shared)
+        self.assertIn("account:a", "".join(logs.output))
 
     def test_local_backend_never_touches_postgres(self):
         turn = SharedTurn("sweep", LocalBackend())

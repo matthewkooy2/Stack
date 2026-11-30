@@ -30,6 +30,10 @@ log = logging.getLogger(__name__)
 _POLL_FIRST = 0.005
 _POLL_MAX = 0.1
 _RETRY_AFTER_FAILURE = 30.0
+# A turn waits at most this long for another process before continuing with only
+# the in-process lock. A request may sit inside a database transaction while it
+# waits, so an unbounded wait could outlast the server's transaction timeouts.
+_MAX_WAIT = 30.0
 
 
 def lock_key(name):
@@ -42,17 +46,43 @@ def _truthy(value):
     return value in (True, 1, "t", "true", "1")
 
 
+class _Connection:
+    """A plain wire connection, outside the runtime's store and pool."""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def rows(self, sql, params):
+        return self._conn.run(sql, **params) or []
+
+    def close(self):
+        self._conn.close()
+
+
 def _open_store():
-    """A dedicated connection to the database the runtime uses, or None."""
+    """A new connection to the database the runtime uses, or None.
+
+    This deliberately avoids PgStore: its pool checkout, schema readiness and
+    reconnect callback can provision, restart or reap the runtime's own database
+    sessions. The lock connection only ever runs advisory lock statements.
+    """
     from jaclang.server.shared_store import shared_store
 
-    shared = shared_store()
-    conninfo = getattr(shared, "conninfo", None)
-    if conninfo is None:
+    info = getattr(shared_store(), "conninfo", None)
+    if info is None:
         return None
-    from jaclang.data.store import PgStore
+    from jaclang.data.pgload import connect
 
-    return PgStore(conninfo=conninfo, ensure_cb=getattr(shared, "ensure_cb", None))
+    return _Connection(connect(
+        info.user,
+        host=info.host or None,
+        port=info.port,
+        unix_socket_dir=info.unix_socket_dir,
+        database=info.database,
+        password=info.password or None,
+        timeout=10,
+        startup_params={"application_name": "stack-write-turns"},
+    ))
 
 
 class PostgresBackend:
@@ -73,7 +103,14 @@ class PostgresBackend:
         self._unavailable_until = 0.0
 
     def _degrade(self, reason):
-        self._store = None
+        # Closing the connection also releases any advisory locks it still holds,
+        # so a later connection cannot end up waiting on this one.
+        store, self._store = self._store, None
+        if store is not None:
+            try:
+                store.close()
+            except Exception:  # noqa: BLE001
+                pass
         self._unavailable_until = self._clock() + _RETRY_AFTER_FAILURE
         if not self._warned:
             self._warned = True
@@ -103,15 +140,19 @@ class PostgresBackend:
                 log.warning("Shared write turns restored")
             return _truthy(rows[0][0]) if rows else False
 
-    def acquire(self, key):
+    def acquire(self, key, name=""):
         """Wait for the advisory lock. False means only the local lock is held."""
         delay = _POLL_FIRST
+        deadline = self._clock() + _MAX_WAIT
         while True:
             held = self._query("SELECT pg_try_advisory_lock(CAST(:k AS bigint))", key)
             if held is None:
                 return False
             if held:
                 return True
+            if self._clock() >= deadline:
+                log.warning("Write turn %s is still held by another process; continuing with the in-process lock", name)
+                return False
             time.sleep(delay)
             delay = min(delay * 2, _POLL_MAX)
 
@@ -126,7 +167,7 @@ class PostgresBackend:
 class LocalBackend:
     """In-process locks only."""
 
-    def acquire(self, key):
+    def acquire(self, key, name=""):
         return False
 
     def release(self, key, name):
@@ -151,7 +192,7 @@ class SharedTurn:
         self._local.acquire()
         try:
             if self._depth == 0:
-                self._shared = self._backend.acquire(self.key)
+                self._shared = self._backend.acquire(self.key, self.name)
             self._depth += 1
         except BaseException:
             self._local.release()

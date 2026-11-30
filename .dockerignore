@@ -20,6 +20,10 @@
 !web/**
 !deploy/
 !deploy/compose.yaml
+!deploy/compose.base.yaml
+!deploy/compose.app.yaml
+!deploy/proxy/
+!deploy/proxy/Caddyfile
 **/.env
 **/.env.*
 **/__pycache__

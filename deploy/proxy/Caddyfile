@@ -1,0 +1,22 @@
+# Blue-green reverse proxy inside each Stack VM. The VM's Cloudflare Tunnel sends
+# traffic to 127.0.0.1:8080, which is this proxy. apply-image picks the live color
+# by rewriting upstream.caddy next to this file, then reloading Caddy. A reload
+# keeps open connections on the old color until they finish (up to grace_period).
+{
+	admin localhost:2019
+	auto_https off
+	grace_period 30s
+}
+
+:8080 {
+	reverse_proxy {
+		import upstream.caddy
+
+		# Keep the client address chain exactly as Cloudflare sent it. The gateway
+		# rate-limits on the last X-Forwarded-For entry, which must stay the client.
+		header_up X-Forwarded-For {http.request.header.X-Forwarded-For}
+
+		# Stream responses as they arrive.
+		flush_interval -1
+	}
+}

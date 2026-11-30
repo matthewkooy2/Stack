@@ -20,7 +20,8 @@ COPY --chown=stack:stack mobile/ mobile/
 COPY --chown=stack:stack native/ native/
 COPY --chown=stack:stack scripts/ scripts/
 COPY --chown=stack:stack web/ web/
-COPY deploy/compose.yaml /opt/stack-release/compose.yaml
+COPY deploy/compose.yaml deploy/compose.base.yaml deploy/compose.app.yaml /opt/stack-release/
+COPY deploy/proxy/Caddyfile /opt/stack-release/proxy/Caddyfile
 USER stack
 RUN python3 -c 'import sys; from pathlib import Path; root = Path.cwd(); sys.path.insert(0, str(root / "scripts")); import bootstrap; bootstrap.setup(root)' \
     && rm -rf .jac/tools/downloads .jac/tools/postgres .jac/client/node_modules \
@@ -34,6 +35,6 @@ RUN STACK_TRANSCRIPTION_PORTABLE=1 python3 -m agents.setup_transcription \
 FROM base
 LABEL org.opencontainers.image.source="https://github.com/matthewkooy2/Stack"
 COPY --from=build --chown=stack:stack /opt/stack /opt/stack
-COPY --from=build /opt/stack-release/compose.yaml /opt/stack-release/compose.yaml
+COPY --from=build /opt/stack-release/ /opt/stack-release/
 USER stack
 ENTRYPOINT ["/opt/stack/scripts/jac"]

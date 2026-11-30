@@ -35,7 +35,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install XcodeGen
-        run: brew install xcodegen
+        uses: ./.github/actions/xcodegen
       - name: Verify exact native source before signing
         id: verified
         env:

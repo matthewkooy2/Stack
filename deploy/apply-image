@@ -1,5 +1,19 @@
 #!/usr/bin/env bash
 # Root-owned on each VM. A restricted SSH key may pass only the image digest.
+#
+# Blue-green deploy. The database and a Caddy reverse proxy (compose.base.yaml)
+# stay up. Each release runs as its own color project (compose.app.yaml):
+#   1. Start the new color's API and gateway next to the live color.
+#   2. Wait until both are healthy. If not, remove the new color; nothing changed.
+#   3. Point the proxy at the new color and reload it (no dropped connections).
+#   4. Check the app through the proxy. If that fails, point it back.
+#   5. Give in-flight requests time to finish, then stop the old color.
+#   6. Start the new color's background worker.
+# Both colors use the same database and take turns on writes through Postgres
+# advisory locks, so their brief overlap is safe.
+#
+# Images built before blue-green (no compose.app.yaml) still deploy the old way,
+# but only while the VM has not switched to blue-green yet.
 set -euo pipefail
 umask 077
 
@@ -7,6 +21,7 @@ umask 077
 ref="ghcr.io/matthewkooy2/stack-runtime@$1"
 state=/opt/stack-deploy
 environment=/etc/stack/compose.env
+drain_seconds=30
 install -d -m 0700 "$state/releases"
 exec 9>"$state/deploy.lock"
 flock 9
@@ -32,25 +47,159 @@ fi
 
 docker pull "$ref"
 container=$(docker create "$ref")
-docker cp "$container:/opt/stack-release/compose.yaml" "$work/compose.yaml"
+release_files="$work/release"
+mkdir "$release_files"
+docker cp "$container:/opt/stack-release/." "$release_files/"
 
-apply() {
+record_release() { # color (empty for the legacy layout)
+    local release="$state/releases/${1:+$1-}${ref##*sha256:}"
+    rm -rf -- "$release"
+    install -d -m 0700 "$release"
+    cp -R "$release_files/." "$release/"
+    printf '%s\n' "$ref" > "$release/image"
+    if [[ -n $1 ]]; then printf '%s\n' "$1" > "$release/color"; fi
+    ln -s "$release" "$work/current"
+    mv -Tf "$work/current" "$state/current"
+}
+
+# The old single-project layout, kept for images built before blue-green.
+legacy() { # image compose-file
     STACK_IMAGE="$1" docker compose --project-name stack --project-directory "$state" \
         --env-file "$environment" --file "$2" up --detach --wait --wait-timeout 300 --remove-orphans
 }
 
-if ! apply "$ref" "$work/compose.yaml"; then
-    if [[ -r $state/current/image ]]; then
-        echo 'Deployment failed, restoring the previous Stack image' >&2
-        apply "$(cat "$state/current/image")" "$state/current/compose.yaml"
+proxy="$state/proxy"
+upstream="$proxy/upstream.caddy"
+
+live_color() { # The color the proxy sends traffic to, or nothing.
+    [[ -r $upstream ]] || return 0
+    sed -n 's/^to stack-\(blue\|green\)-gateway:8080$/\1/p' "$upstream"
+}
+
+if [[ ! -f $release_files/compose.app.yaml ]]; then
+    if [[ -n $(live_color) ]]; then
+        echo 'This image predates blue-green deploys and cannot replace a blue-green release' >&2
+        exit 1
     fi
+    if ! legacy "$ref" "$release_files/compose.yaml"; then
+        if [[ -r $state/current/image ]]; then
+            echo 'Deployment failed, restoring the previous Stack image' >&2
+            legacy "$(cat "$state/current/image")" "$state/current/compose.yaml"
+        fi
+        exit 1
+    fi
+    record_release ''
+    printf 'Stack is healthy on %s\n' "$ref"
+    exit 0
+fi
+
+base() {
+    docker compose --project-name stack --project-directory "$state" \
+        --env-file "$environment" --file "$release_files/compose.base.yaml" "$@"
+}
+app() { # color image compose-args...
+    local color=$1 image=$2
+    shift 2
+    STACK_COLOR="$color" STACK_IMAGE="$image" docker compose --project-name "stack-$color" \
+        --project-directory "$state" --env-file "$environment" \
+        --file "$release_files/compose.app.yaml" "$@"
+}
+point_proxy() { # color
+    printf 'to stack-%s-gateway:8080\n' "$1" > "$work/upstream.caddy"
+    install -m 0644 "$work/upstream.caddy" "$upstream"
+}
+reload_proxy() {
+    base exec -T proxy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
+}
+proxy_serves_app() {
+    local attempt
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        if base exec -T proxy wget -q -O /dev/null http://127.0.0.1:8080/; then return 0; fi
+        sleep 2
+    done
+    return 1
+}
+legacy_containers() { # service: containers of the old single-project layout
+    docker ps --all --quiet --filter label=com.docker.compose.project=stack \
+        --filter "label=com.docker.compose.service=$1"
+}
+
+old=$(live_color)
+case $old in
+    blue) new=green ;;
+    *) new=blue ;;
+esac
+
+# Keep the proxy configuration current with this release, and the previous one
+# in case this release's configuration does not load.
+install -d -m 0755 "$proxy"
+if [[ -f $proxy/Caddyfile ]]; then cp "$proxy/Caddyfile" "$work/Caddyfile.previous"; fi
+install -m 0644 "$release_files/proxy/Caddyfile" "$proxy/Caddyfile"
+
+# The database, its network and the shared status volume.
+base up --detach --wait --wait-timeout 300 db
+docker volume inspect stack_transcription-status >/dev/null 2>&1 \
+    || docker volume create --label com.docker.compose.project=stack \
+        --label com.docker.compose.volume=transcription-status stack_transcription-status >/dev/null
+
+# 1-2. Start the new color beside the live one. Clear leftovers from an
+# interrupted deploy first; the proxy never points at this color now.
+app "$new" "$ref" down --remove-orphans
+if ! app "$new" "$ref" up --detach --wait --wait-timeout 300 api gateway; then
+    if [[ -n $old ]]; then echo "The new release did not become healthy; $old keeps serving" >&2
+    else echo 'The new release did not become healthy; nothing was switched' >&2; fi
+    app "$new" "$ref" down --remove-orphans || true
     exit 1
 fi
 
-release="$state/releases/${1#sha256:}"
-install -d -m 0700 "$release"
-install -m 0600 "$work/compose.yaml" "$release/compose.yaml"
-printf '%s\n' "$ref" > "$release/image"
-ln -s "$release" "$work/current"
-mv -Tf "$work/current" "$state/current"
-printf 'Stack is healthy on %s\n' "$ref"
+legacy_gateway=
+switch_back() { # message
+    echo "$1; switching back" >&2
+    if [[ -f $work/Caddyfile.previous ]]; then install -m 0644 "$work/Caddyfile.previous" "$proxy/Caddyfile"; fi
+    if [[ -n $old ]]; then
+        point_proxy "$old"
+        reload_proxy || true
+    else
+        rm -f -- "$upstream"
+        base stop proxy || true
+        if [[ -n $legacy_gateway ]]; then docker start $legacy_gateway >/dev/null || true; fi
+    fi
+    app "$new" "$ref" down --remove-orphans || true
+    exit 1
+}
+
+# 3. Switch traffic.
+point_proxy "$new"
+if [[ -n $old ]]; then
+    base up --detach --wait --wait-timeout 120 proxy || switch_back 'The proxy did not start'
+    reload_proxy || switch_back 'The proxy did not load the new release'
+else
+    # First blue-green deploy: the proxy takes over port 8080 from the old
+    # layout's gateway. This is the one switch with a few seconds of downtime.
+    legacy_gateway=$(legacy_containers gateway)
+    if [[ -n $legacy_gateway ]]; then docker stop $legacy_gateway >/dev/null; fi
+    base up --detach --wait --wait-timeout 120 proxy || switch_back 'The proxy did not start'
+fi
+
+# 4. Check the app through the proxy.
+proxy_serves_app || switch_back 'The proxy could not reach the new release'
+
+# 5. Let requests already on the old color finish, then stop it.
+sleep "$drain_seconds"
+if [[ -n $old ]]; then
+    app "$old" unused down --remove-orphans
+else
+    # Remove the old layout's app containers; keep its database and volumes.
+    for service in gateway api worker; do
+        leftovers=$(legacy_containers "$service")
+        if [[ -n $leftovers ]]; then docker rm --force $leftovers >/dev/null; fi
+    done
+fi
+record_release "$new"
+
+# 6. Background work runs on one color at a time.
+if ! app "$new" "$ref" up --detach --wait --wait-timeout 300 worker; then
+    echo "Stack is serving $ref on $new, but its worker did not start" >&2
+    exit 1
+fi
+printf 'Stack is healthy on %s (%s)\n' "$ref" "$new"

@@ -1,0 +1,19 @@
+name: Stack XcodeGen
+description: Install the checksum-pinned XcodeGen 2.46.0 that native verification and archive require.
+runs:
+  using: composite
+  steps:
+    - name: Install the checksum-pinned XcodeGen
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Homebrew installs whatever XcodeGen is current, which drifted past the
+        # pinned toolchain. Use the exact release instead.
+        dir="$RUNNER_TEMP/xcodegen-2.46.0"
+        mkdir -p "$dir"
+        curl --fail --location --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip --output "$dir/xcodegen.zip"
+        echo "4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806  $dir/xcodegen.zip" | shasum -a 256 --check
+        unzip -q "$dir/xcodegen.zip" -d "$dir"
+        bin=$(dirname "$(find "$dir" -type f -name xcodegen -perm -u+x | head -n 1)")
+        "$bin/xcodegen" --version
+        echo "$bin" >> "$GITHUB_PATH"

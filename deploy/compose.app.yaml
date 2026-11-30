@@ -1,0 +1,108 @@
+# Blue-green layout, one release: run as project stack-blue or stack-green with
+# STACK_COLOR set to match. Two colors can run side by side during a deploy. They
+# share the database and storage from compose.base.yaml and take turns on writes
+# through Postgres advisory locks (core/shared_locks.py).
+#
+# Both colors join the base project's network, where Compose also gives each
+# service its plain name (api, gateway). Two colors would answer to the same plain
+# name, so services reach each other only through the color-specific aliases.
+x-runtime: &runtime
+  image: ${STACK_IMAGE:?Set the Stack image digest}
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  api:
+    <<: *runtime
+    command: ["run", "--no-client", "--workers", "1", "--host", "0.0.0.0", "--port", "8000", "Stack"]
+    env_file: ${STACK_API_ENV_FILE:-/etc/stack/api.env}
+    environment:
+      JAC_DB_URL: postgresql://stack:${STACK_DB_PASSWORD}@db:5432/stack
+      STACK_APPLE_REQUIRE_REVOCATION: "1"
+      STACK_FIRST_PARTY_AI_ONLY: "${STACK_FIRST_PARTY_AI_ONLY:-1}"
+      STACK_LINKEDIN_ENABLED: "0"
+      JAC_SERVE_DOCS: "false"
+      JAC_SERVE_GRAPH: "false"
+    volumes:
+      - ${STACK_STORAGE_DIR:-/var/lib/stack/storage}:/opt/stack/storage
+    networks:
+      stack:
+        aliases: ["stack-${STACK_COLOR:?Set blue or green}-api"]
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from urllib.request import urlopen; import json; response = json.load(urlopen('http://127.0.0.1:8000/function/health', data=b'{}', timeout=3)); assert response['data']['result']['status'] == 'ok'"]
+      interval: 5s
+      timeout: 5s
+      start_period: 150s
+      retries: 12
+
+  gateway:
+    <<: *runtime
+    command: ["run", "--no-serve", "scripts/gateway-service.jac"]
+    env_file: ${STACK_GATEWAY_ENV_FILE:-/etc/stack/gateway.env}
+    environment:
+      STACK_LINKEDIN_ENABLED: "0"
+      STACK_GATEWAY_BIND: 0.0.0.0
+      STACK_GATEWAY_PORT: "8080"
+      STACK_TRANSCRIPTION_READINESS_PATH: /opt/stack/transcription-status/readiness.json
+      STACK_WORKER_API: http://stack-${STACK_COLOR}-api:8000
+    volumes:
+      - transcription-status:/opt/stack/transcription-status:ro
+    networks:
+      stack:
+        aliases: ["stack-${STACK_COLOR}-gateway"]
+    stop_grace_period: 30s
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
+
+  worker:
+    <<: *runtime
+    command: ["run", "--no-serve", "scripts/agent-worker.jac"]
+    env_file: ${STACK_WORKER_ENV_FILE:-/etc/stack/worker.env}
+    environment:
+      STACK_FIRST_PARTY_AI_ONLY: "${STACK_FIRST_PARTY_AI_ONLY:-1}"
+      STACK_TRANSCRIPTION_AUTO_SETUP: "0"
+      STACK_TRANSCRIPTION_READINESS_PATH: /opt/stack/transcription-status/readiness.json
+      STACK_WORKER_API: http://stack-${STACK_COLOR}-api:8000
+    volumes:
+      - transcription-status:/opt/stack/transcription-status
+      - ${STACK_STORAGE_DIR:-/var/lib/stack/storage}:/opt/stack/storage
+    networks:
+      - stack
+    depends_on:
+      api:
+        condition: service_healthy
+
+  jobs:
+    <<: *runtime
+    command: ["run", "--no-serve", "scripts/jobs-sweep.jac"]
+    env_file: ${STACK_DISCOVERY_ENV_FILE:-/etc/stack/discovery.env}
+    environment:
+      STACK_WORKER_API: http://stack-${STACK_COLOR}-api:8000
+    volumes:
+      - ${STACK_STORAGE_DIR:-/var/lib/stack/storage}:/opt/stack/storage:ro
+    networks:
+      - stack
+    profiles: ["jobs"]
+    restart: "no"
+    depends_on:
+      api:
+        condition: service_healthy
+
+networks:
+  stack:
+    external: true
+    name: stack_default
+
+volumes:
+  transcription-status:
+    external: true
+    name: stack_transcription-status

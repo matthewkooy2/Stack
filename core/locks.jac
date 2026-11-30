@@ -1,10 +1,10 @@
-"""Process-local write turns, split by what they protect (issue #108).
+"""Write turns, split by what they protect (issue #108).
 
 Data correctness never depends on these locks: every write runs in a SERIALIZABLE
 transaction and the runtime re-runs a request on a serialization conflict. The
-locks only order work inside this process so that read-modify-write sequences
-(revision checks, client_id de-duplication, leases) rarely conflict, and so
-unrelated work never waits in one line.
+locks only order work so that read-modify-write sequences (revision checks,
+client_id de-duplication, leases) rarely conflict, and so unrelated work never
+waits in one line.
 
     sweep()        background loops over every account (agent, resume and notification
                    claims, the daily feed refresh, schedules). User requests never take it.
@@ -19,26 +19,20 @@ Acquisition order is sweep -> account -> cache, and collector -> cache. No accou
 or sweep path takes collector(), and nothing takes sweep() or account() while
 holding cache(). Keep this order so the locks cannot deadlock.
 
-These are threading locks, so they order work only within one API process. Running
-several workers (#110) needs cross-process locks; see #108 for the plan."""
-import from threading { Lock, RLock }
+sweep(), account() and collector() are shared turns (core/shared_locks.py): they
+order work across every API process on the same database, using Postgres advisory
+locks. That lets the old and new API copies overlap during a blue-green deploy.
+cache() stays a threading lock because each process has its own catalog view."""
+import from threading { RLock }
+import from core.shared_locks { turn, SharedTurn }
 
-glob _sweep: RLock = RLock();
-glob _collector: RLock = RLock();
 glob _cache: RLock = RLock();
-glob _registry: Lock = Lock();
-glob _accounts: dict[str, RLock] = {};
 
-def sweep -> RLock { return _sweep; }
-def collector -> RLock { return _collector; }
+def sweep -> SharedTurn { return turn("sweep"); }
+def collector -> SharedTurn { return turn("collector"); }
 def cache -> RLock { return _cache; }
 
 """The write turn for one account; the caller's own account when owner is empty."""
-def account(owner: str = "") -> RLock {
-    key = owner or jid(root);
-    with _registry {
-        turn = _accounts.get(key);
-        if turn is None { turn = RLock(); _accounts[key] = turn; }
-        return turn;
-    }
+def account(owner: str = "") -> SharedTurn {
+    return turn("account:" + (owner or jid(root)));
 }

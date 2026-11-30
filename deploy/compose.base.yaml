@@ -1,0 +1,48 @@
+# Blue-green layout, long-lived part: the database and the reverse proxy.
+# These stay up across deploys. Each release runs as its own color project from
+# compose.app.yaml, and the proxy switches traffic between colors.
+# The db service, its volume and the project name match compose.yaml exactly, so
+# moving to this layout keeps the existing database container and data.
+name: stack
+
+services:
+  db:
+    image: postgres:18.6-bookworm@sha256:f1ea2a1a4fb7b68d4836be1fdcb8a6466a89b072158bf9d97663600538c294c5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: stack
+      POSTGRES_USER: stack
+      POSTGRES_PASSWORD: ${STACK_DB_PASSWORD:?Set the Postgres password}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "stack", "-d", "stack"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  proxy:
+    # TODO before the first rollout: pin by digest like the db image.
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    volumes:
+      # apply-image writes Caddyfile and upstream.caddy here, then reloads Caddy.
+      - ${STACK_PROXY_DIR:-/opt/stack-deploy/proxy}:/etc/caddy:ro
+      - proxy-data:/data
+      - proxy-config:/config
+    ports:
+      - "127.0.0.1:${STACK_WEB_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+
+volumes:
+  postgres:
+  transcription-status:
+  proxy-data:
+  proxy-config:

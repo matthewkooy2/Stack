@@ -28,6 +28,20 @@ class NativeSelection(unittest.TestCase):
             with self.subTest(replacement=replacement[:80]), self.assertRaises(ValueError):
                 core.require_passed(replacement)
 
+    def test_app_log_lines_inside_result_lines_neither_hide_nor_invent_results(self):
+        app_log = '2026-12-01 19:27:51.865374+0000 Stack[7644:29085] [api] Updating content for activity A\n'
+        lines = self.log().splitlines()
+        split = lines[0].index("]' passed") - 1
+        core.require_passed(lines[0][:split] + app_log + '\n'.join([lines[0][split:]] + lines[1:]))
+        core.require_passed(app_log + self.log() + '\n' + app_log)
+        failed = lines[0].replace(' passed ', ' failed ')
+        with self.assertRaises(ValueError):
+            core.require_passed(failed[:split] + app_log + '\n'.join([failed[split:]] + lines[1:]))
+        inner = app_log.replace('activity A', 'activity ' + lines[1])
+        with self.assertRaises(ValueError) as caught:
+            core.require_passed(lines[0][:split] + inner + '\n'.join([lines[0][split:]] + lines[2:]))
+        self.assertEqual(str(caught.exception).split(': ', 1)[1], core.selected()[0])
+
     def test_retries_cannot_hide_a_missing_single_execution(self):
         with self.assertRaises(ValueError):
             core.require_passed(self.log() + '\n' + self.log())

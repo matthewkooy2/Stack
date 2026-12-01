@@ -6,6 +6,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SELECTION = ROOT / 'scripts/ci/ios-core-tests.txt'
+# The app's own log lines share xcodebuild's output and can land inside a test's result line
+# ("...Sanitizatio2026-12-01 19:27:51.865374+0000 Stack[7644:29085] [api] ...\nn]' passed").
+APP_LOG = re.compile(r"(?<=[^\n])\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+[+-]\d{4} [^\[\n]+\[\d+:[0-9a-fx]+\]"
+                     r"(?:(?!Test Case ')[^\n])*\n")
 
 
 def selected():
@@ -27,6 +31,7 @@ def selected():
 
 
 def require_passed(log):
+    log = APP_LOG.sub('', log)
     missing = []
     for case in selected():
         target, owner, method = case.split('/')

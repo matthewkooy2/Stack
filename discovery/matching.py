@@ -143,9 +143,11 @@ MODIFIED_BY = {stem(w) for w in ('recruiter', 'recruitment', 'recruiting', 'sour
 # Common title abbreviations, expanded in both target roles and listing titles. Ambiguous ones (PM, DS, TPM) are left alone.
 ROLE_ABBREVIATIONS = {'swe': 'software engineer', 'swes': 'software engineers', 'sde': 'software development engineer',
                       'sdet': 'software development engineer in test', 'sre': 'site reliability engineer',
-                      'mle': 'machine learning engineer'}
+                      'mle': 'machine learning engineer', 'ml': 'machine learning', 'ai': 'artificial intelligence'}
 # Part of every stored match fingerprint, so a change to role parsing recomputes saved matches.
-ROLES_VERSION = 1
+ROLES_VERSION = 2
+# Terms whose words mean something else alone: "Learning specialist" is not an "ML Specialist".
+COMPOUND_TERMS = ('machine learning', 'artificial intelligence')
 
 
 ABBREVIATION = re.compile(r'\b(?:' + '|'.join(sorted(ROLE_ABBREVIATIONS, key=len, reverse=True)) + r')\b', re.I)
@@ -180,6 +182,16 @@ def parse_roles(text: str) -> list[dict]:
     return roles
 
 
+def splits_compound(stems: list[str], title_stems: list[str]) -> bool:
+    """The role uses part of a compound term in the title without the rest of it."""
+    for term in COMPOUND_TERMS:
+        words = tokens(term)
+        for i in range(len(title_stems) - len(words) + 1):
+            if title_stems[i:i + len(words)] == words and 0 < sum(w in stems for w in words) < len(words):
+                return True
+    return False
+
+
 def role_match(title: str, roles: list[dict]) -> dict:
     """Best title match across target roles. Related titles require a shared O*NET occupation."""
     if not roles:
@@ -200,6 +212,8 @@ def role_match(title: str, roles: list[dict]) -> dict:
             kind, score = 'words', 2.0
         elif role['codes'] and title_codes and {c[:7] for c in role['codes']} & {c[:7] for c in title_codes}:
             kind, score = 'related', 1.0
+        if kind in ('phrase', 'words', 'related') and splits_compound(stems, title_stems):
+            kind, score = '', 0.0
         # The role word only modifies a different occupation ("Teacher Recruitment Specialist").
         if kind in ('phrase', 'words') and role['codes'] and title_codes and not ({c[:2] for c in role['codes']} & {c[:2] for c in title_codes}):
             kind, score = '', 0.0

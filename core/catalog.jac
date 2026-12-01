@@ -20,7 +20,8 @@ glob ATS: list[str] = ["greenhouse","ashby","lever","smartrecruiters"];
 glob PAGE: int = 25;
 glob STALE_AFTER: float = 604800.0;
 glob DISCOVERED_LIMIT: int = 300;
-glob MATCH_INDEX_VERSION: int = 1;
+# Bump when codes_for or tokens change, since _match_group_key stores their output per title.
+glob MATCH_INDEX_VERSION: int = 2;
 
 node CatalogJob {
     has key: str, canonical_url: str, identity: str, data: dict[str, any], observations: dict[str, any] = {}, active: bool = True, checked_at: float = 0.0, discovered_at: float = 0.0, bucket: str = "", match_title: str = "";

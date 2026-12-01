@@ -108,6 +108,28 @@ class Overflow(unittest.TestCase):
             self.assertEqual(self.run_fit(local,spill)['artifact'],FIT)
         self.assertEqual(len(local_requests),1);self.assertEqual(requests,[])
         self.assertTrue(slots.acquire(blocking=False));slots.release()
+    def test_filling_local_capacity_or_a_queue_warms_the_overflow_once(self):
+        from agents import overflow_warm
+        def pings_sent():
+            for thread in threading.enumerate():
+                if thread.name=='stack-overflow-warm': thread.join(5)
+        plain=patch.object(overflow_warm,'HTTPSConnection',local_model.HTTPConnection);plain.start();self.addCleanup(plain.stop)
+        # Another local request is already running, so this one fills the second local slot.
+        overflow_warm._in_flight,overflow_warm._last_ping,overflow_warm._pinging=1,None,False
+        self.addCleanup(setattr,overflow_warm,'_in_flight',0)
+        with service('ollama') as (local,local_requests),service('lmstudio') as (spill,requests):
+            self.assertEqual(self.run_fit(local,spill)['artifact'],FIT);pings_sent()
+        self.assertEqual(len(local_requests),1);self.assertEqual(overflow_warm._in_flight,1)
+        path,payload,headers=requests[0]
+        self.assertEqual((len(requests),path,payload['max_tokens'],headers['Authorization']),
+                         (1,'/v2/endpoint/openai/v1/chat/completions',1,'Bearer overflow-key'))
+        # Queued AI tasks warm it too, from agent_claim; bad configuration never raises there.
+        overflow_warm._last_ping=None
+        with service('lmstudio') as (spill,requests),patch.dict(os.environ,{'STACK_OVERFLOW_URL':spill.replace('http://','https://')+'/v1'}):
+            local_model.warm_for_queue(2);local_model.warm_for_queue(3);local_model.warm_for_queue(3);pings_sent()
+        self.assertEqual(len(requests),1);self.assertEqual(requests[0][1]['max_tokens'],1)
+        with patch.dict(os.environ,{'STACK_OVERFLOW_URL':'http://insecure.example.test/v1'}):
+            self.assertIsNone(local_model.warm_for_queue(9))
     def test_failing_or_slow_local_gpu_spills_but_bad_output_and_cancellation_do_not(self):
         with service('ollama',status=503) as (local,_),service('lmstudio') as (spill,requests):
             self.assertEqual(self.run_fit(local,spill)['artifact'],FIT)

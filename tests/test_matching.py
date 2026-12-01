@@ -65,6 +65,30 @@ class Roles(unittest.TestCase):
         swe = parse_roles('SWE intern')[0]
         self.assertEqual((swe['text'], swe['core'], swe['types']), ('SWE intern', 'software engineer', ['Internship']))
 
+    def test_machine_learning_and_ai_abbreviations(self):
+        self.assertTrue(self.matched('ML Engineer', 'Machine learning engineer'))
+        self.assertTrue(self.matched('Senior ML Engineer', 'Machine learning engineer'))
+        self.assertTrue(self.matched('Machine Learning Engineer, New Grad', 'ML engineer'))
+        self.assertTrue(self.matched('MLE II', 'ML engineer'))
+        self.assertTrue(self.matched('AI/ML Engineer', 'Machine learning engineer'))
+        self.assertTrue(self.matched('Artificial Intelligence Engineer', 'AI engineer'))
+        self.assertTrue(self.matched('AI Engineer', 'Artificial intelligence engineer'))
+        self.assertTrue(self.matched('Generative AI Engineer', 'AI engineer'))
+        self.assertFalse(self.matched('Mechanical Engineer', 'ML engineer'))
+        self.assertFalse(self.matched('Sales Engineer', 'AI engineer'))
+        self.assertFalse(self.matched('Registered Nurse', 'ML engineer'))
+        self.assertEqual(parse_roles('ML engineer intern')[0]['core'], 'machine learning engineer')
+
+    def test_part_of_machine_learning_or_ai_is_not_a_match(self):
+        self.assertFalse(self.matched('ML Specialist', 'Learning specialist'))
+        self.assertFalse(self.matched('Machine Learning Engineer', 'Learning engineer'))
+        self.assertFalse(self.matched('ML Engineer', 'Machine operator'))
+        self.assertFalse(self.matched('AI Analyst', 'Intelligence analyst'))
+        self.assertFalse(self.matched('Artificial Intelligence Analyst', 'Business intelligence analyst'))
+        self.assertTrue(self.matched('Business Intelligence Analyst', 'Intelligence analyst'))
+        self.assertTrue(self.matched('ML Engineer', 'Engineer'))
+        self.assertTrue(self.matched('AI Research Scientist', 'Research scientist'))
+
 
 class Locations(unittest.TestCase):
     def test_parsing(self):

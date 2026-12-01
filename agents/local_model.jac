@@ -8,6 +8,7 @@ import from threading { Event, Lock, Timer }
 import from urllib.parse { urlsplit }
 import from http.client { HTTPConnection, HTTPSConnection, HTTPException, HTTPResponse }
 import from agents.contracts { MODEL_OUTPUT_TOKENS, model_context_limit, model_request_size }
+import agents.overflow_warm as warm;
 
 with entry {
     RESPONSE_LIMIT = 262144;
@@ -276,13 +277,27 @@ def complete(
         return _attempt(step, system, prompt, schema, c, received, cancellation, spill, 0);
     }
     try {
+        # Start an overflow worker while local capacity fills, so a spilled request finds
+        # it warm (#191). Returns at once; the ping runs in the background.
+        warm.local_started(spill);
         return _attempt(step, system, prompt, schema, c, received, cancellation, None, spill['local_timeout']);
     } except ValueError as exc {
         if str(exc) not in OVERFLOW_RETRYABLE { raise; }
         if cancellation is not None { cancellation.check(); }
         return _attempt(step, system, prompt, schema, c, received, cancellation, spill, 0);
     } finally {
+        warm.local_finished();
         if slots is not None { slots.release(); }
+    }
+}
+
+"""Start an overflow worker when this many AI tasks wait for a worker (#191). Returns at
+once and never raises, so a claim is never delayed or failed by warming."""
+def warm_for_queue(depth: int) -> None {
+    try {
+        warm.queued(overflow(), depth);
+    } except Exception {
+        ;
     }
 }
 

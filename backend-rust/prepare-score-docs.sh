@@ -8,7 +8,7 @@ root=$(pwd)
 scratch=$(mktemp -d)
 trap 'rm -r -- "$scratch"' EXIT
 mkdir -p "$stage/agents/data" "$stage/score-docs" "$scratch/agents"
-cp agents/{__init__,record_resume,pdf_safety,template_library,bullet_bank,memory_bank,mail_scan,apple_auth,request_trace,interview,memory_access,resume_details,browser_control,memory_tailoring,linkedin_pdf}.py "$stage/agents/"
+cp agents/{__init__,record_resume,pdf_safety,template_library,bullet_bank,memory_bank,mail_scan,apple_auth,request_trace,interview,memory_access,resume_details,browser_control,memory_tailoring,linkedin_pdf,overflow_warm}.py "$stage/agents/"
 cp -r agents/resume_parser "$stage/agents/"
 cp agents/data/{skills,skill_aliases}.json "$stage/agents/data/"
 mkdir -p "$stage/agents/templates"

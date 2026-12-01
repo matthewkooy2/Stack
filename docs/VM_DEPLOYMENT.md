@@ -107,6 +107,16 @@ restart the API and workers after adding it. Use a Runpod key restricted to that
 Bad model output, context errors and cancelled tasks are never retried on the overflow.
 `STACK_FIRST_PARTY_AI_ONLY=1` still blocks Codex, Claude and paid APIs.
 
+A cold overflow worker takes about two minutes to start, so Stack starts one before
+requests spill. A process sends a one-token request with no user content to the overflow
+endpoint when its local requests in flight reach `STACK_OVERFLOW_WARM_AT` (default 2,
+never above `STACK_LOCAL_MAX_IN_FLIGHT`), and the API does the same when
+`STACK_OVERFLOW_WARM_QUEUE` AI tasks are waiting for a worker (default 3). Each process
+sends at most one ping per `STACK_OVERFLOW_WARM_INTERVAL` (default 60 s) and none while one
+is still waiting. A failed ping is only logged as a `warm_ping` event. Set a threshold to 0
+to turn that trigger off. With warming on, the endpoint can keep `workers.min` at 0; set
+its idle timeout to about 300 s so a warmed worker lasts through gaps in a burst.
+
 The API now runs 32 sync threads (`JAC_SERVE_THREADS`) so requests waiting on a model do
 not starve sign-in and feeds, and two worker containers (`STACK_WORKER_REPLICAS`) claim AI
 tasks in parallel under the existing leases.

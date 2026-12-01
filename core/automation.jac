@@ -9,7 +9,7 @@ import agents.provider as coaching_provider;
 import secrets;
 import from uuid { uuid4, UUID }
 import from threading { Lock }
-import from agents.local_model { InferenceCancellation }
+import from agents.local_model { InferenceCancellation, warm_for_queue as warm_overflow }
 import from pathlib { Path }
 import from jaclang.runtime.runtime { JacRuntime }
 import from jaclang.server.session { Session }
@@ -434,6 +434,8 @@ def:pub agent_claim(token: str) -> dict[str, any] {
     with locks.sweep() {
         _agent_fresh();now=time.time();
         tickets=sorted([t for t in [root.shared -->][?:AgentTicket] if t.state in ["queued","running"] and t.due_at<=now],key=lambda (t: AgentTicket) { t.due_at; });
+        # Start an overflow GPU worker when AI work piles up (#191). Returns at once.
+        warm_overflow(len([t for t in tickets if t.state=="queued"]));
         for t in tickets {
             commit();_agent_owner(t.owner);r=_owned_run(t.run_id);
             if r is None { t.state="cancelled";continue; }

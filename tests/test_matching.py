@@ -84,6 +84,22 @@ class Roles(unittest.TestCase):
         self.assertTrue(self.matched('Mechanical Engineering Co-op', 'Mechanical engineer'))
         self.assertFalse(self.matched('Software Engineering Co-op', 'Registered nurse'))
 
+    def test_internships_named_after_the_field(self):
+        self.assertTrue(self.matched('Data Science Intern', 'Data scientist'))
+        self.assertTrue(self.matched('Data Scientist Intern', 'Data science intern'))
+        self.assertTrue(self.matched('Intern - Data Science (Summer 2027)', 'Data scientist'))
+        self.assertTrue(self.matched('Product Management Intern, Summer 2027', 'Product manager'))
+        self.assertTrue(self.matched('UX Design Intern', 'UX designer'))
+        self.assertTrue(self.matched('Data Analytics Intern', 'Data analyst'))
+        self.assertTrue(self.matched('Accounting Intern', 'Accountant'))
+        self.assertTrue(self.matched('Software Development Co-op', 'Software developer'))
+        # Only internships: a field name elsewhere in a title is a different job.
+        self.assertFalse(self.matched('Accounting Clerk', 'Accountant'))
+        self.assertFalse(self.matched('Data Science Manager', 'Data scientist'))
+        self.assertTrue(self.matched('Design Engineering Intern', 'Design engineer'))
+        self.assertFalse(self.matched('Data Science Intern', 'Data analyst'))
+        self.assertEqual(parse_roles('Data science intern')[0]['core'], 'data scientist')
+
 
 class Locations(unittest.TestCase):
     def test_parsing(self):

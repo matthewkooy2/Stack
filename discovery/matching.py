@@ -159,9 +159,23 @@ SPELLING = re.compile(r'\b(?:front[\s-]*end|back[\s-]*end|full[\s-]*stack|dev[\s
 QUALIFIER = re.compile('|'.join(pattern.pattern for pattern, _, _ in ROLE_QUALIFIERS), re.I)
 
 
+# Internships are often named after the field ("Data Science Intern" for a data scientist).
+FIELD_NOUNS = {'science': 'scientist', 'management': 'manager', 'design': 'designer', 'analytics': 'analyst',
+               'accounting': 'accountant', 'development': 'developer'}
+_FIELD = r'\b(science|management|design|analytics|accounting|development)\b'
+_INTERN = r'(?:intern(?:ship)?s?|co-?op)\b'
+INTERNSHIP = re.compile(r'\b' + _INTERN, re.I)
+FIELD_INTERN = re.compile(_FIELD + r'(?=(?:\s+(?:summer|fall|spring|winter|\d{4}))*\s+' + _INTERN + ')', re.I)
+INTERN_FIELD = re.compile(r'\b' + _INTERN + r'\s*[,:(-]\s*(?:[a-z]+\s+){0,3}?' + _FIELD + r'(?=\s*(?:[,()]|$))', re.I)
+
+
 def expand_abbreviations(text: str) -> str:
     text = ABBREVIATION.sub(lambda m: ROLE_ABBREVIATIONS[m.group(0).casefold()], str(text or ''))
-    return SPELLING.sub(lambda m: SPELLINGS[re.sub(r'[\s-]', '', m.group(0).lower())], text)
+    text = SPELLING.sub(lambda m: SPELLINGS[re.sub(r'[\s-]', '', m.group(0).lower())], text)
+    if not INTERNSHIP.search(text):
+        return text
+    text = FIELD_INTERN.sub(lambda m: FIELD_NOUNS[m.group(1).lower()], text)
+    return INTERN_FIELD.sub(lambda m: m.group(0)[:m.start(1) - m.start(0)] + FIELD_NOUNS[m.group(1).lower()], text)
 
 
 STOP = {'a', 'an','the', 'and', 'of', 'for', 'in', 'at', 'to', 'with', 'job', 'jobs', 'role', 'roles', 'position', 'positions', 'opening', 'work'}

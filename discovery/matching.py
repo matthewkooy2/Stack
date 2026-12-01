@@ -145,14 +145,23 @@ ROLE_ABBREVIATIONS = {'swe': 'software engineer', 'swes': 'software engineers', 
                       'sdet': 'software development engineer in test', 'sre': 'site reliability engineer',
                       'mle': 'machine learning engineer'}
 # Part of every stored match fingerprint, so a change to role parsing recomputes saved matches.
-ROLES_VERSION = 1
+ROLES_VERSION = 2
 
 
 ABBREVIATION = re.compile(r'\b(?:' + '|'.join(sorted(ROLE_ABBREVIATIONS, key=len, reverse=True)) + r')\b', re.I)
 
 
+# Spellings that listings join, split or hyphenate, written the way O*NET writes them ("Frontend" -> "front end").
+SPELLINGS = {'frontend': 'front end', 'backend': 'back end', 'fullstack': 'full stack', 'devops': 'devops',
+             'ecommerce': 'e commerce', 'cybersecurity': 'cybersecurity'}
+SPELLING = re.compile(r'\b(?:front[\s-]*end|back[\s-]*end|full[\s-]*stack|dev[\s-]*ops|e[\s-]*commerce|cyber[\s-]*security)\b', re.I)
+# Level and type words, removed from a title before its occupation is looked up.
+QUALIFIER = re.compile('|'.join(pattern.pattern for pattern, _, _ in ROLE_QUALIFIERS), re.I)
+
+
 def expand_abbreviations(text: str) -> str:
-    return ABBREVIATION.sub(lambda m: ROLE_ABBREVIATIONS[m.group(0).casefold()], str(text or ''))
+    text = ABBREVIATION.sub(lambda m: ROLE_ABBREVIATIONS[m.group(0).casefold()], str(text or ''))
+    return SPELLING.sub(lambda m: SPELLINGS[re.sub(r'[\s-]', '', m.group(0).lower())], text)
 
 
 STOP = {'a', 'an','the', 'and', 'of', 'for', 'in', 'at', 'to', 'with', 'job', 'jobs', 'role', 'roles', 'position', 'positions', 'opening', 'work'}
@@ -186,7 +195,8 @@ def role_match(title: str, roles: list[dict]) -> dict:
         return {'status': 'match', 'score': 0.0, 'kind': 'any', 'role': None, 'detail': 'No target role set'}
     title = expand_abbreviations(title)
     title_stems = tokens(title)
-    title_codes = codes_for(title)
+    # Look the occupation up without level and type words, as for roles ("Software Engineering Co-op").
+    title_codes = codes_for(QUALIFIER.sub(' ', title))
     best = None
     for role in roles:
         stems, kind, score = role['stems'], '', 0.0

@@ -65,6 +65,25 @@ class Roles(unittest.TestCase):
         swe = parse_roles('SWE intern')[0]
         self.assertEqual((swe['text'], swe['core'], swe['types']), ('SWE intern', 'software engineer', ['Internship']))
 
+    def test_joined_split_and_hyphenated_spellings(self):
+        self.assertTrue(self.matched('Front-End Engineer', 'Frontend engineer'))
+        self.assertTrue(self.matched('Frontend Engineer', 'Front end engineer'))
+        self.assertTrue(self.matched('Back-End Engineer', 'Backend engineer'))
+        self.assertTrue(self.matched('Fullstack Engineer', 'Full stack engineer'))
+        self.assertTrue(self.matched('Full-Stack Software Engineer', 'Fullstack engineer'))
+        self.assertTrue(self.matched('Dev Ops Engineer', 'DevOps engineer'))
+        self.assertTrue(self.matched('E-commerce Manager', 'Ecommerce manager'))
+        self.assertTrue(self.matched('Cybersecurity Analyst', 'Cyber security analyst'))
+        self.assertFalse(self.matched('Front End Developer', 'Front desk agent'))
+        self.assertFalse(self.matched('Back Office Assistant', 'Backend engineer'))
+        self.assertFalse(self.matched('Frontend Engineer', 'Registered nurse'))
+
+    def test_level_and_type_words_do_not_pick_the_title_occupation(self):
+        # "Co-op" alone is an O*NET title in another occupation group, which used to reject these.
+        self.assertTrue(self.matched('Software Engineering Co-op', 'Co-op software engineer'))
+        self.assertTrue(self.matched('Mechanical Engineering Co-op', 'Mechanical engineer'))
+        self.assertFalse(self.matched('Software Engineering Co-op', 'Registered nurse'))
+
 
 class Locations(unittest.TestCase):
     def test_parsing(self):

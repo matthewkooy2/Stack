@@ -110,10 +110,14 @@ def onet():
     return index, names
 
 
+AMPERSAND = re.compile(r'(?<=[A-Za-z]{2})\s*&\s*(?=[A-Za-z]{2})')
+
+
 def codes_for(text: str, whole: bool = False) -> set[str]:
     """Codes of the longest title phrase found in text. Ambiguous single words are ignored."""
     index, _ = onet()
-    words = re.findall(r'[a-z0-9]+', str(text).lower())
+    # O*NET writes "and" where listings often write "&" ("Learning & Development"); short forms like R&D stay as they are.
+    words = re.findall(r'[a-z0-9]+', AMPERSAND.sub(' and ', str(text)).lower())
     if whole:
         return index.get(' '.join(words), set())
     for size in range(min(8, len(words)), 0, -1):
@@ -145,7 +149,7 @@ ROLE_ABBREVIATIONS = {'swe': 'software engineer', 'swes': 'software engineers', 
                       'sdet': 'software development engineer in test', 'sre': 'site reliability engineer',
                       'mle': 'machine learning engineer'}
 # Part of every stored match fingerprint, so a change to role parsing recomputes saved matches.
-ROLES_VERSION = 1
+ROLES_VERSION = 2
 
 
 ABBREVIATION = re.compile(r'\b(?:' + '|'.join(sorted(ROLE_ABBREVIATIONS, key=len, reverse=True)) + r')\b', re.I)
@@ -175,7 +179,8 @@ def parse_roles(text: str) -> list[dict]:
         words = words or [w for w in re.findall(r'[a-z0-9]+', expand_abbreviations(part).lower()) if w not in STOP]
         role['core'] = ' '.join(words)
         role['stems'] = [stem(w) for w in words]
-        role['codes'] = codes_for(role['core'], whole=True) or codes_for(role['core'])
+        # Look the role up with its small words first: "learning and development specialist" is an O*NET title.
+        role['codes'] = codes_for(core, whole=True) or codes_for(role['core'], whole=True) or codes_for(role['core'])
         roles.append(role)
     return roles
 

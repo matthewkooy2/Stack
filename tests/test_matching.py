@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from discovery.normalize import normalize
-from discovery.matching import criteria, evaluate, facts, parse_places, parse_user_location, role_match, parse_roles
+from discovery.matching import criteria, evaluate, facts, onet, parse_places, parse_user_location, role_match, parse_roles
 
 SOURCE = {'id': 'test', 'name': 'Example', 'adapter': 'career'}
 
@@ -64,6 +64,25 @@ class Roles(unittest.TestCase):
         self.assertFalse(self.matched('Registered Nurse', 'SWE'))
         swe = parse_roles('SWE intern')[0]
         self.assertEqual((swe['text'], swe['core'], swe['types']), ('SWE intern', 'software engineer', ['Internship']))
+
+    def test_roles_with_small_words_use_their_own_occupation(self):
+        # "and" and "of" used to be dropped before the O*NET lookup, so these roles took another occupation's code.
+        self.assertTrue(self.matched('Learning and Development Specialist', 'Learning and development specialist'))
+        self.assertTrue(self.matched('Training and Development Specialist', 'Learning and development specialist'))
+        self.assertTrue(self.matched('Learning & Development Specialist', 'Training and development specialist'))
+        self.assertTrue(self.matched('Food & Beverage Manager', 'Food and beverage manager'))
+        self.assertTrue(self.matched('Director of Nursing', 'Director of nursing'))
+        self.assertFalse(self.matched('Software Engineer', 'Learning and development specialist'))
+        self.assertFalse(self.matched('Registered Nurse', 'Director of nursing'))
+        self.assertEqual(parse_roles('Learning and development specialist')[0]['codes'], parse_roles('Training and development specialist')[0]['codes'])
+
+    def test_every_onet_title_with_small_words_matches_itself(self):
+        index, _ = onet()
+        small = {'and', 'of', 'for', 'in', 'at', 'to', 'with', 'the', 'a', 'an'}
+        titles = [t for t in index if set(t.split()) & small and 2 < len(t.split()) <= 6]
+        missed = [t for t in titles if len(parse_roles(t)) == 1 and not self.matched(t.title(), t)]
+        self.assertGreater(len(titles), 1000)
+        self.assertEqual(missed, [])
 
 
 class Locations(unittest.TestCase):

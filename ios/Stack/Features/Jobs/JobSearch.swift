@@ -132,6 +132,25 @@ struct JobSearch: Equatable {
         return (query, next)
     }
 
+    private var effectiveModes: [String] {
+        filters["modes"].isNull ? criteria["modes"].strings : filters["modes"].strings
+    }
+
+    /// Remote only, whether chosen for this search or already the profile's arrangement.
+    var remoteActive: Bool { effectiveModes == ["Remote"] }
+
+    /// On sets Remote and keeps every other key. Off clears this search's override; when Remote
+    /// comes from the profile alone, an explicit empty list searches every arrangement instead.
+    func togglingRemote() -> (query: String, filters: JSON) {
+        var next = filters
+        if remoteActive {
+            next["modes"] = filters["modes"].isNull ? [] : .null
+        } else {
+            next["modes"] = ["Remote"]
+        }
+        return (query, next)
+    }
+
     func sorting(by order: String) -> (query: String, filters: JSON) {
         var next = filters
         next["sort"] = .string(order)
@@ -262,6 +281,10 @@ struct JobSearchBar: View {
                 }
                 Chip(label: "Internships", selected: search.internshipActive) {
                     let next = search.togglingInternship()
+                    onChange(next.query, next.filters)
+                }
+                Chip(label: "Remote", selected: search.remoteActive) {
+                    let next = search.togglingRemote()
                     onChange(next.query, next.filters)
                 }
                 Chip(label: search.active.isEmpty ? "Filters" : "Filters · \(search.active.count)") { sheet = .filters }
@@ -589,6 +612,10 @@ struct JobFiltersSheet: View {
                     }
                     Chip(label: "Internships", selected: search.internshipActive) {
                         let next = search.togglingInternship()
+                        onQuickChange(next.query, next.filters)
+                    }
+                    Chip(label: "Remote", selected: search.remoteActive) {
+                        let next = search.togglingRemote()
                         onQuickChange(next.query, next.filters)
                     }
                     Menu {

@@ -94,6 +94,7 @@ aside{max-height:calc(100vh - 100px);overflow:auto;padding-right:14px}
 .search-panel h2{font-size:20px}
 .search-panel label:first-of-type{margin-top:18px}
 .search-panel details{padding:12px 0}
+.pay-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}.pay-filters .field{margin:12px 0}
 .search-panel .toolbar button{flex:1 1 auto}
 .job-deck{max-width:700px}
 .job-card{padding:22px 0 28px;margin:0;border:0}

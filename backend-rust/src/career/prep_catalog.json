@@ -154,5 +154,135 @@
     "hints": [
       "Choose a real example; a useful lesson does not require invented metrics."
     ]
+  },
+  {
+    "id": "lead-without-title",
+    "track": "Behavioral",
+    "topic": "Leadership",
+    "title": "Lead without the title",
+    "minutes": 5,
+    "prompt": "Tell me about a time you led a group toward a goal when you had no formal authority over them.",
+    "languages": [],
+    "hints": [
+      "Name what you did to get people moving, not only what the group achieved.",
+      "Say how you knew it worked, even if the result was small."
+    ]
+  },
+  {
+    "id": "work-through-conflict",
+    "track": "Behavioral",
+    "topic": "Conflict",
+    "title": "Work through a conflict",
+    "minutes": 5,
+    "prompt": "Describe a conflict with a teammate or classmate, how you handled it, and where the relationship ended up.",
+    "languages": [],
+    "hints": [
+      "Describe the other person fairly; interviewers listen for empathy.",
+      "Focus on what you said and did, then what changed."
+    ]
+  },
+  {
+    "id": "handle-ambiguity",
+    "track": "Behavioral",
+    "topic": "Ambiguity",
+    "title": "Move forward without clear direction",
+    "minutes": 5,
+    "prompt": "Tell me about a time the goal or instructions were unclear. How did you decide what to do first?",
+    "languages": [],
+    "hints": [
+      "Show how you narrowed the problem: questions you asked, assumptions you checked.",
+      "End with what you would do the same way next time."
+    ]
+  },
+  {
+    "id": "own-a-failure",
+    "track": "Behavioral",
+    "topic": "Failure",
+    "title": "Own a failure",
+    "minutes": 5,
+    "prompt": "Describe a project or task that failed. What was your part in it, and what did you do next?",
+    "languages": [],
+    "hints": [
+      "Pick a failure that mattered, and own your share of it plainly.",
+      "Spend most of the answer on recovery and what you changed."
+    ]
+  },
+  {
+    "id": "prioritize-deadlines",
+    "track": "Behavioral",
+    "topic": "Prioritization",
+    "title": "Prioritize competing deadlines",
+    "minutes": 5,
+    "prompt": "Tell me about a time you had more work than time. How did you decide what to do first and what to drop?",
+    "languages": [],
+    "hints": [
+      "Name the criteria you used to rank the work.",
+      "Mention who you told about the tradeoff and when."
+    ]
+  },
+  {
+    "id": "act-on-feedback",
+    "track": "Behavioral",
+    "topic": "Feedback",
+    "title": "Act on hard feedback",
+    "minutes": 5,
+    "prompt": "Describe critical feedback you received, how you reacted at first, and what you changed because of it.",
+    "languages": [],
+    "hints": [
+      "An honest first reaction is fine; the change afterward is the point.",
+      "Give a concrete sign that the change stuck."
+    ]
+  },
+  {
+    "id": "serve-a-customer",
+    "track": "Behavioral",
+    "topic": "Customer focus",
+    "title": "Put the user first",
+    "minutes": 5,
+    "prompt": "Tell me about a time you went out of your way to understand or help a customer, user or client.",
+    "languages": [],
+    "hints": [
+      "Explain what the person actually needed, not only what they asked for.",
+      "Say how you confirmed that your help worked for them."
+    ]
+  },
+  {
+    "id": "why-this-company",
+    "track": "Behavioral",
+    "topic": "Motivation",
+    "title": "Why this company",
+    "minutes": 5,
+    "prompt": "Why do you want to work here, and why this role in particular?",
+    "languages": [],
+    "hints": [
+      "Connect one specific thing about the company to one specific thing about you.",
+      "Avoid answers that would fit any company in the industry."
+    ]
+  },
+  {
+    "id": "help-the-team",
+    "track": "Behavioral",
+    "topic": "Teamwork",
+    "title": "Help a team succeed",
+    "minutes": 5,
+    "prompt": "Tell me about a time you helped a team succeed through work that was not assigned to you.",
+    "languages": [],
+    "hints": [
+      "Make your contribution distinct from the team result.",
+      "Mention how teammates responded or what they relied on afterward."
+    ]
+  },
+  {
+    "id": "learn-quickly",
+    "track": "Behavioral",
+    "topic": "Learning",
+    "title": "Learn something fast",
+    "minutes": 5,
+    "prompt": "Describe a time you had to learn an unfamiliar skill or subject quickly to get something done.",
+    "languages": [],
+    "hints": [
+      "Walk through how you learned: sources, practice, people you asked.",
+      "Close with what you delivered and how well it held up."
+    ]
   }
 ]

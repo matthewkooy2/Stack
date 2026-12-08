@@ -81,6 +81,20 @@ fn coaching_replay_keeps_newer_draft_and_private_history() {
 }
 
 #[test]
+fn behavioral_library_questions_are_served_and_practicable() {
+    let db = open();
+    let catalog = rpc(&db, "a", "prep_catalog", json!({}));
+    let problems = catalog["problems"].as_array().unwrap();
+    let behavioral = problems.iter().filter(|p| p["track"] == "Behavioral").count();
+    assert!(behavioral >= 13, "{behavioral} behavioral questions");
+    let ask = problems.iter().find(|p| p["id"] == "why-this-company").unwrap();
+    assert_eq!(ask["languages"], json!([]));
+    let session = rpc(&db, "a", "prep_create", json!({"problem_id":"why-this-company"}));
+    assert!(session["error"].is_null(), "{session}");
+    assert_eq!(session["data"]["problem_id"], "why-this-company");
+}
+
+#[test]
 fn practice_industry_and_question_order() {
     let db = open();
     assert_eq!(

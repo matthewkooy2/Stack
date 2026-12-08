@@ -104,7 +104,7 @@ aside{max-height:calc(100vh - 100px);overflow:auto;padding-right:14px}
 .tags span,.status-pill{display:inline-block;background:var(--accent-soft);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:600;color:var(--accent);overflow-wrap:anywhere}
 .job-actions{display:grid;grid-template-columns:1fr 2fr;gap:12px;margin-top:24px;padding-top:20px;border-top:1px solid var(--rule)}
 .job-actions button{margin:0;min-height:58px}
-.job-description{max-height:440px;overflow:auto;padding:12px 0}
+.job-description{padding:12px 0}
 .job-description p{white-space:pre-wrap}
 .split-view{display:grid;grid-template-columns:minmax(260px,1fr) minmax(0,1.5fr);gap:44px}
 .detail-pane{border-left:1px solid var(--rule);padding-left:32px}
@@ -187,7 +187,6 @@ h1{font-size:30px}
 article .toolbar{gap:4px}
 .row-heading{align-items:flex-start}
 .upload-control{max-width:100%}
-.job-description{max-height:none}
 }
 @media(prefers-reduced-motion:no-preference){button,.button-link{transition:background .16s,color .16s,border-color .16s}
 html{scroll-behavior:smooth}

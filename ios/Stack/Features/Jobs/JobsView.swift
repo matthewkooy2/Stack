@@ -732,16 +732,29 @@ struct JobDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Every listing field `get_job` returns, in the order the web workspace shows them.
+    private static let listingParts: [(key: String, title: String)] = [
+        ("responsibilities", "The role"), ("description", "Description"), ("qualifications", "Qualifications"),
+        ("eligibility", "Eligibility"), ("remote_eligibility", "Where you can work"), ("pay_text", "Pay details"),
+    ]
+
     @ViewBuilder
     private func descriptionSection(_ raw: JSON) -> some View {
         let snippet = raw["snippet"].bool
-        let blocks = [raw["description"].string, raw["qualifications"].string, raw["eligibility"].string, raw["remote_eligibility"].string]
-            .filter { !$0.isBlank }
+        let blocks = Self.listingParts
+            .map { (title: $0.title, text: raw[$0.key].array.isEmpty ? raw[$0.key].string : raw[$0.key].strings.joined(separator: "\n")) }
+            .filter { !$0.text.isBlank }
         if !blocks.isEmpty || !displayed.summary.isEmpty {
             DisclosureSection(snippet ? "Listing excerpt" : "Employer listing") {
                 VStack(alignment: .leading, spacing: 12) {
-                    ForEach(blocks.isEmpty ? [displayed.summary] : blocks, id: \.self) {
-                        Text($0).font(Typeface.body).foregroundStyle(Palette.text)
+                    if blocks.isEmpty {
+                        Text(displayed.summary).font(Typeface.body).foregroundStyle(Palette.text)
+                    }
+                    ForEach(blocks, id: \.title) { block in
+                        VStack(alignment: .leading, spacing: 6) {
+                            SectionLabel(text: block.title)
+                            Text(block.text).font(Typeface.body).foregroundStyle(Palette.text)
+                        }
                     }
                 }
             }

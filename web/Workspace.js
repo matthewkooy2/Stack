@@ -136,10 +136,16 @@ function Jobs({snapshot, onSnapshot, onNavigate, active, refreshTick}) {
    job ? h('article', {className: 'job-card'}, h('p', {className: 'eyebrow'}, job.company), h('h2', {}, job.title), h('p', {className: 'job-meta'}, [job.location, job.mode, job.salary].filter(Boolean).join(' · ')), h('div', {className: 'tags'}, ...(job.tags || []).map(t => h('span', {key: t}, t))),
     ...['responsibilities', 'requirements'].map(key => job.highlights?.[key]?.length ? h('div', {key}, h('h3', {}, key === 'requirements' ? 'What you bring' : 'The role'), ...job.highlights[key].map((text, i) => h('p', {key: i}, text))) : null),
     button(detail?.id === job.id ? 'Hide description' : 'Full description', () => detail?.id === job.id ? setDetail(null) : task.perform(async () => setDetail(await rpc('get_job', {id: job.id}))), {disabled: task.busy, 'aria-expanded': detail?.id === job.id}),
-    detail?.id === job.id && h('div', {className: 'job-description'}, h('p', {}, detail.description || 'No description supplied.'), detail.qualifications && h('p', {}, detail.qualifications)),
+    detail?.id === job.id && h(JobDescription, {detail}),
     link('Employer listing', job.listing_url || job.url), h('p', {className: 'caption'}, [job.posted, job.source].filter(Boolean).join(' · ')),
     h('div', {className: 'job-actions'}, button('Pass', () => decide('pass'), {disabled: task.busy}), button('Save role', () => decide('apply'), {className: 'primary', disabled: task.busy}))) : loaded && h(Empty, {title: feed?.total ? 'You’re all caught up.' : 'No matching roles yet.', detail: 'Adjust your search or check back after the next jobs update.', action: button('View applications', () => onNavigate('Applications'))}),
    feed?.next_cursor && button('Load more roles', () => search({more: true}), {disabled: task.busy}), task.error && !loaded && button('Retry loading jobs', () => search(), {disabled: task.busy})));
+}
+const DESCRIPTION_PARTS = [['responsibilities', 'The role'], ['description', 'Description'], ['qualifications', 'Qualifications'], ['eligibility', 'Eligibility'], ['remote_eligibility', 'Where you can work'], ['pay_text', 'Pay details']];
+function JobDescription({detail}) {
+ const text = v => (Array.isArray(v) ? v.join('\n') : typeof v === 'string' ? v : '').trim();
+ const parts = DESCRIPTION_PARTS.map(([key, title]) => [key, title, text(detail[key])]).filter(([, , body]) => body);
+ return h('div', {className: 'job-description'}, parts.length ? parts.map(([key, title, body]) => h('section', {key}, h('h3', {}, title), h('p', {}, body))) : h('p', {}, 'No description supplied.'));
 }
 function Applications({snapshot, onSnapshot, onNavigate, onRun, onSession}) {
  const [filter, setFilter] = useState('All'), [selected, setSelected] = useState(''), [query, setQuery] = useState(''), [view, setView] = useState('Applications');

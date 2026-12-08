@@ -46,12 +46,57 @@ function Icon({name}) {
   Resume: 'M14 2H4v20h16V8z M14 2v6h6 M8 13h8 M8 17h6',
   Prep: 'M12 3 2 8l10 5 10-5z M6 10v7l6 4 6-4v-7 M22 8v8',
   Agents: 'M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z M19 15l.7 1.8 1.8.7-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z',
-  Refresh: 'M20 12a8 8 0 1 1-2.34-5.66 M20 4v5h-5'
+  Refresh: 'M20 12a8 8 0 1 1-2.34-5.66 M20 4v5h-5',
+  Help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18 M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6 M12 17h.01'
  };
  return h('svg', {width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true}, h('path', {d: paths[name]}));
 }
 const groupFor = page => ['Practice', 'Interview'].includes(page) ? 'Prep' : page === 'Bullet bank' ? 'Resume' : ['Activity', 'Features'].includes(page) ? 'Agents' : page;
 const destination = label => ({Prep: 'Practice', Agents: 'Activity'})[label] || label;
+// The first-run tour is remembered per account in this browser; storage can be unavailable, so it fails open.
+const tourListeners = new Set();
+const tourKey = snapshot => 'stack.tour.dismissed.' + (snapshot.user_id || 'account');
+function tourDismissed(snapshot) { try { return localStorage.getItem(tourKey(snapshot)) === '1'; } catch { return false; } }
+function setTourOpen(snapshot, open) {
+ try { open ? localStorage.removeItem(tourKey(snapshot)) : localStorage.setItem(tourKey(snapshot), '1'); } catch {}
+ tourListeners.forEach(listener => listener(open));
+}
+function useTourOpen(snapshot) {
+ const [open, setOpen] = useState(() => !tourDismissed(snapshot));
+ useEffect(() => { setOpen(!tourDismissed(snapshot)); }, [snapshot.user_id]);
+ useEffect(() => { tourListeners.add(setOpen); return () => tourListeners.delete(setOpen); }, []);
+ return open;
+}
+const TOUR_STEPS = [
+ ['Jobs', 'Find roles that match your profile and save the ones you like.'],
+ ['Applications', 'Track every saved role from applied to offer.'],
+ ['Resume', 'Upload your resume and tailor it for a specific role.'],
+ ['Prep', 'Practice interview questions and get scored feedback.'],
+ ['Agents', 'Open a saved role in Applications and choose Agent help to have an agent do the legwork.'],
+];
+function HowStackWorks({snapshot, onNavigate}) {
+ if (!useTourOpen(snapshot)) return null;
+ return h('section', {className: 'tour-card', 'aria-labelledby': 'tour-title'},
+  h('div', {className: 'row-heading'}, h('h2', {id: 'tour-title'}, 'How Stack works'), button('Dismiss', () => setTourOpen(snapshot, false), {className: 'text-button', 'aria-label': 'Dismiss how Stack works'})),
+  h('ol', {}, ...TOUR_STEPS.map(([place, text]) => h('li', {key: place}, button(place, () => onNavigate(place === 'Agents' ? 'Applications' : place), {className: 'text-button'}), ' ', text))));
+}
+// Plain-language summary of each agent, ahead of any settings. Copy comes from bootstrap's feature list where it exists.
+const AGENT_GUIDE = [
+ ['fit', 'Analyze fit', 'Applications → a saved role → Agent help', 'Explains strengths, gaps and unknowns for a saved role, quoting the listing and your confirmed facts.'],
+ ['tailoring', 'Tailor resume', 'Applications → a saved role → Agent help', 'Edits your resume for one role and keeps your format.'],
+ ['prep', 'Build prep plan', 'Applications → a saved role → Agent help', 'Builds a practice plan of interview questions for that role.'],
+ ['networking', 'Network outreach drafts', 'Network → a contact you chose', 'Drafts a short email to someone you picked and schedules polite follow-ups that stop on reply.'],
+];
+export function AgentGuide({features = [], onNavigate}) {
+ const byKey = Object.fromEntries((features || []).map(f => [f.key, f]));
+ return h('section', {className: 'agent-guide', 'aria-labelledby': 'agent-guide-title'},
+  h('h2', {id: 'agent-guide-title'}, 'What the agents do'),
+  h('p', {}, 'Agents do the legwork on a role you have saved. Start one from Applications: open a saved role and choose Agent help. Nothing is sent, submitted or changed without your review.'),
+  h('div', {className: 'agent-guide-list'}, ...AGENT_GUIDE.map(([key, title, where, fallback]) => h('article', {key},
+   h('h3', {}, title), h('p', {}, byKey[key]?.summary || fallback),
+   h('p', {className: 'caption'}, 'Start: ' + where), byKey[key]?.review && h('p', {className: 'caption'}, 'Your control: ' + byKey[key].review)))),
+  button('Go to Applications', () => onNavigate('Applications'), {className: 'primary'}));
+}
 export function Navigation({page, onNavigate, snapshot, busy, onRefresh}) {
  const group = groupFor(page), callback = useRef(onNavigate), first = useRef(true), title = useRef(null);
  callback.current = onNavigate;
@@ -70,6 +115,7 @@ export function Navigation({page, onNavigate, snapshot, busy, onRefresh}) {
    h('nav', {className: 'main-nav', 'aria-label': 'Main navigation'}, ...tabs.map(label => button(h(React.Fragment, {}, h(Icon, {name: label}), h('span', {}, label)), () => go(destination(label)), {key: label, className: group === label ? 'active' : '', 'aria-current': group === label ? 'page' : undefined}))),
    h('div', {className: 'header-actions'},
     button(h(React.Fragment, {}, h(Icon, {name: 'Agents'}), h('span', {className: 'label'}, 'Agents'), attention ? h('span', {className: 'count'}, attention) : null), () => go('Activity'), {className: 'agents-button' + (group === 'Agents' ? ' active' : ''), 'aria-label': 'Agents' + (attention ? `, ${attention} need you` : ''), 'aria-current': group === 'Agents' ? 'page' : undefined}),
+    button(h(React.Fragment, {}, h(Icon, {name: 'Help'}), h('span', {className: 'label'}, 'How Stack works')), () => { setTourOpen(snapshot, true); go('Jobs'); }, {className: 'tour-button', 'aria-label': 'Show how Stack works'}),
     button(h(React.Fragment, {}, h(Icon, {name: 'Refresh'}), h('span', {className: 'label'}, busy ? 'Refreshing…' : 'Refresh')), onRefresh, {className: 'refresh-button', disabled: busy, 'aria-label': 'Refresh account data'}),
     button(h(React.Fragment, {}, h('span', {className: 'avatar', 'aria-hidden': true}, initials || '?'), h('span', {className: 'profile-text'}, h('strong', {}, name || 'Profile'), h('span', {}, 'Profile & settings'))), () => go('Account'), {className: 'profile-button' + (page === 'Account' ? ' active' : ''), 'aria-label': 'Open profile and settings', 'aria-current': page === 'Account' ? 'page' : undefined}))),
   h('div', {className: 'page-heading', id: 'workspace-content', tabIndex: -1, ref: title}, h('h1', {}, group === 'Account' ? 'Your profile' : group), h('p', {}, ({Jobs: 'Find your next move.', Applications: 'Every opportunity, in one place.', Network: 'Your presence. Your people.', Resume: 'Your experience, ready to share.', Prep: 'A little practice. A lot more confidence.', Agents: 'Progress, with you in control.', Account: 'Preferences that follow you across devices.'})[group])),
@@ -119,7 +165,7 @@ function Jobs({snapshot, onSnapshot, onNavigate, active, refreshTick}) {
  const update = (key, value) => { dirty.current = true; setFilters(f => ({...f, [key]: value})); };
  async function decide(action) { await task.perform(async () => { onSnapshot(await rpc('swipe', {job_id: job.id, action})); setDetail(null); }, action === 'apply' ? 'Saved to Applications. Apply on the employer site when you’re ready.' : 'Passed. Your next role is ready.'); }
  const effective = feed?.criteria || {};
- return h('section', {'aria-label': 'Find jobs', className: 'jobs-layout'},
+ return h(React.Fragment, {}, h(HowStackWorks, {snapshot, onNavigate}), h('section', {'aria-label': 'Find jobs', className: 'jobs-layout'},
   h('form', {className: 'search-panel' + (searchOpen ? ' expanded' : ''), onSubmit: e => { e.preventDefault(); search(); }}, h('h2', {}, 'Your search'), button(h(React.Fragment, {}, h('span', {}, 'Search & filters'), h('span', {className: 'caption'}, effective.roles || 'All professions')), () => setSearchOpen(v => !v), {className: 'mobile-search-toggle', 'aria-expanded': searchOpen}), h('div', {className: 'search-fields'}, h(Field, {label: 'Role or keywords', value: query, placeholder: effective.roles || 'Use your profile preferences', maxLength: 160, onChange: changeQuery}),
    h(Field, {label: 'Location', value: filters.location ?? '', placeholder: effective.location || 'United States', maxLength: 160, onChange: v => update('location', v)}),
    h('details', {}, h('summary', {}, 'Filters & preferences'), h(Choices, {label: 'Work arrangement', options: modes, value: filters.modes ?? effective.modes, onChange: v => update('modes', v)}), h(Choices, {label: 'Level', options: levels, value: filters.levels, onChange: v => update('levels', v)}), h(Choices, {label: 'Employment type', options: employment, value: filters.employment_types ?? effective.employment_types, onChange: v => update('employment_types', v)}),
@@ -139,7 +185,7 @@ function Jobs({snapshot, onSnapshot, onNavigate, active, refreshTick}) {
     detail?.id === job.id && h('div', {className: 'job-description'}, h('p', {}, detail.description || 'No description supplied.'), detail.qualifications && h('p', {}, detail.qualifications)),
     link('Employer listing', job.listing_url || job.url), h('p', {className: 'caption'}, [job.posted, job.source].filter(Boolean).join(' · ')),
     h('div', {className: 'job-actions'}, button('Pass', () => decide('pass'), {disabled: task.busy}), button('Save role', () => decide('apply'), {className: 'primary', disabled: task.busy}))) : loaded && h(Empty, {title: feed?.total ? 'You’re all caught up.' : 'No matching roles yet.', detail: 'Adjust your search or check back after the next jobs update.', action: button('View applications', () => onNavigate('Applications'))}),
-   feed?.next_cursor && button('Load more roles', () => search({more: true}), {disabled: task.busy}), task.error && !loaded && button('Retry loading jobs', () => search(), {disabled: task.busy})));
+   feed?.next_cursor && button('Load more roles', () => search({more: true}), {disabled: task.busy}), task.error && !loaded && button('Retry loading jobs', () => search(), {disabled: task.busy}))));
 }
 function Applications({snapshot, onSnapshot, onNavigate, onRun, onSession}) {
  const [filter, setFilter] = useState('All'), [selected, setSelected] = useState(''), [query, setQuery] = useState(''), [view, setView] = useState('Applications');

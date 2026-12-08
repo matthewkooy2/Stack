@@ -8,7 +8,7 @@ import from "react" { useRef }
 import from .Feedback { AgentFeedback }
 import from .BulletBank { BulletBank }
 import from "./Interview.js" { Interview }
-import from "./Workspace.js" { Navigation, WorkspacePages, NetworkTools, AgentControls, Toast }
+import from "./Workspace.js" { Navigation, WorkspacePages, NetworkTools, AgentControls, AgentGuide, Toast }
 
 def:pub app -> JsxElement {
     has logged: bool = False, username: str = "", password: str = "", invite: str = "", error: str = "", notice: str = "",
@@ -237,6 +237,7 @@ def:pub app -> JsxElement {
                     {[<article key={str(f["at"])}><h3>Coaching</h3><pre>{f["data"].get("text",f["data"].get("summary",""))}</pre>{[<p key={row["criterion"]}><strong>{row["criterion"]+" · "+str(row["score"])+"/4"}</strong>{" — "+row["feedback"]}</p> for row in f["data"].get("rubric",[])]}{[<p key={q}>{q}</p> for q in f["data"].get("followup_questions",[])]}{<AgentFeedback key={f["run_id"]+f["output_version"]} runId={f["run_id"]} outputVersion={f["output_version"]}/> if f.get("run_id") and f.get("output_version") else <span/>}</article> for f in current["feedback"]]}
                 </div> if len(current)>0 else <article><h2>Choose a session.</h2><p>Start on your phone or here. Your answers, code, and feedback stay together.</p></article>}</section>
             </div> if page=="Practice" else <div/>}
+            {<AgentGuide features={features} onNavigate={lambda (next: str) { page=next; }}/> if page=="Activity" else <div/>}
             {<section><h2>Messages needing review</h2>{[<article key={e["id"]}><strong>{e["subject"]}</strong><p>{e["excerpt"]}</p><button onClick={lambda { mailSelected=e;eventApplication=e.get("application_id","");eventStatus=e.get("status",""); }}>Associate this message</button></article> for e in mail if e.get("ambiguous")]}
                 {<article><h3>Confirm the message outcome</h3><label>Application<select value={eventApplication} onChange={lambda (e: any) { eventApplication=e.target.value; }}><option value="">Choose an application</option>{[<option key={a["id"]} value={a["id"]}>{a["job"]["company"]+" · "+a["job"]["title"]}</option> for a in applications]}</select></label><label>Confirmed status<select value={eventStatus} onChange={lambda (e: any) { eventStatus=e.target.value; }}><option value="">Choose a status</option>{[<option key={s} value={s}>{s}</option> for s in ["Submitted","Assessment","Interview","Rejected"]]}</select></label><button onClick={resolveMail}>Save association</button></article> if len(mailSelected)>0 else <span/>}
                 <h2>Upcoming interviews and practice</h2>{[<article key={i["id"]}><h3>{i.get("summary","Interview")}</h3><p>{i.get("start",{}).get("dateTime","")}</p>{[<button key={q["session_id"]} onClick={lambda { openSession(q["session_id"]); }}>{q["problem_id"]+" · "+q["reason"]}</button> for q in i.get("study_plan",[])]}</article> for i in interviews]}

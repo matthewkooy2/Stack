@@ -32,7 +32,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .header-actions button{min-height:40px;background:transparent;border-color:transparent;color:var(--muted);padding:8px 12px;border-radius:12px}
 .header-actions button:hover{background:var(--surface);color:var(--ink);border-color:transparent}
 .header-actions button.active{background:var(--accent-soft);color:var(--accent)}
-.refresh-button .label{display:none}
+.refresh-button .label,.tour-button .label{display:none}
 .count{min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--button);color:var(--on-accent);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
 .avatar{width:30px;height:30px;flex:none;border-radius:999px;background:var(--accent-soft);color:var(--accent);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;letter-spacing:.3px}
 .profile-text{display:flex;flex-direction:column;align-items:flex-start;line-height:1.25;min-width:0}
@@ -60,7 +60,7 @@ main.signed-in>.toast-region{max-width:none}
 .main-nav button:hover,.header-actions button:hover{background:var(--page)}
 .main-nav button.active,.header-actions button.active{background:var(--accent-soft);color:var(--accent)}
 .header-actions{order:0;margin:auto 0 0;flex-direction:column;align-items:stretch;gap:2px;padding-top:16px}
-.refresh-button .label{display:inline}
+.refresh-button .label,.tour-button .label{display:inline}
 .count{margin-left:auto}
 .header-actions .profile-button{margin-top:8px;padding:8px;border-radius:14px;border:1px solid var(--rule);min-height:52px}
 .header-actions .profile-button:hover{border-color:var(--rule)}
@@ -114,6 +114,12 @@ aside{max-height:calc(100vh - 100px);overflow:auto;padding-right:14px}
 .list-row span{font-size:14px;color:var(--muted);font-weight:400}
 .list-row.selected{color:var(--accent);background:var(--accent-soft)}
 .row-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.tour-card,.agent-guide{background:var(--surface);border:1px solid var(--rule);border-radius:20px;padding:20px 24px;margin:0 0 24px}
+.tour-card h2,.agent-guide h2{margin:0;font-size:20px}
+.tour-card ol{margin:12px 0 0;padding-left:22px}.tour-card li{margin:6px 0}.tour-card li .text-button{margin:0;padding:0;min-height:0;font-weight:700;color:var(--accent)}
+.agent-guide>p{margin:8px 0 0}
+.agent-guide-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px 24px;margin:12px 0 16px}
+.agent-guide-list article{padding:12px 0;margin:0;border-bottom:0;border-top:1px solid var(--rule)}.agent-guide-list h3{margin:0 0 4px;font-size:16px}.agent-guide-list p{margin:4px 0}
 .row-heading h2{margin:0;overflow-wrap:anywhere}
 .empty-state{padding:50px 0;max-width:440px}
 .empty-state h2{font-size:30px;letter-spacing:-1px}

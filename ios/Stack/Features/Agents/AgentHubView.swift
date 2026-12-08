@@ -96,6 +96,7 @@ struct AgentHubView: View {
     private var hub: some View {
         let pending = attention.count + unresolved.count
         return VStack(alignment: .leading, spacing: 16) {
+            explainer
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(AgentPage.allCases) { item in
@@ -119,6 +120,16 @@ struct AgentHubView: View {
             case .email: emailPage
             case .facts: factsPage
             }
+        }
+    }
+
+    /// What the agents are for, ahead of any settings.
+    private var explainer: some View {
+        Card(spacing: 8) {
+            Text("What agents do").font(Typeface.option).foregroundStyle(Palette.text)
+            Text("Agents do the legwork on a role you saved. Open it in Applications and use Help with this job to check your fit, tailor your resume or plan practice, or draft outreach to a contact from Network. Nothing is sent, submitted or changed until you review it.")
+                .font(Typeface.caption).foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

@@ -24,6 +24,7 @@ struct ProfileView: View {
     @State var preferences = PreferenceForm()
     @State var seeded = false
     @State var showAgents = false
+    @State private var showTour = false
     @State var showReminders = false
     @State var showBank = false
     @State private var modelSettings: JSON = .null
@@ -58,6 +59,7 @@ struct ProfileView: View {
         .onAppear(perform: seed)
         .task(id: section) { if section == .account { await loadModel() } }
         .sheet(isPresented: $showAgents) { AgentHubView().environment(store) }
+        .sheet(isPresented: $showTour) { HowStackWorksView { showTour = false } }
         .sheet(isPresented: $showReminders) { RemindersView().environment(store) }
         .fullScreenCover(isPresented: $showBank) { MemoryBankView().environment(store) }
         .confirmationDialog("Switch AI model?", isPresented: $confirmStopModelTasks, titleVisibility: .visible) {
@@ -105,6 +107,7 @@ struct ProfileView: View {
             settingsGroup("Settings") {
                 SettingsRow(symbol: "sparkles", tint: 5, title: "Activity", value: agentSummary) { showAgents = true }
                 SettingsRow(symbol: "bell", tint: 3, title: "Reminders", value: reminderSummary) { showReminders = true }
+                SettingsRow(symbol: "questionmark.circle", tint: 1, title: "How Stack works") { showTour = true }
                 SettingsRow(symbol: "lock.shield", tint: 4, title: "Account", last: true) { go(.account) }
             }
             .reveal(2)

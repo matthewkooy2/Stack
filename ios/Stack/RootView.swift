@@ -104,7 +104,7 @@ struct JobOnboardingGate: View {
     var body: some View {
         ZStack {
             if preparingJobs {
-                MainTabs()
+                MainTabs(tourAllowed: !showingOnboarding)
                     .opacity(showingOnboarding ? 0 : 1)
                     .allowsHitTesting(!showingOnboarding)
                     .accessibilityHidden(showingOnboarding)
@@ -130,10 +130,22 @@ struct MainTabs: View {
     @State private var showProfile = false
     @State private var agentTask: TaskTarget?
     @State private var resumeRouteAfterDismissal: String?
+    @State private var showTour = false
+    @AppStorage(StackTour.storageKey) private var dismissedTours = ""
+    /// False while first-run onboarding covers the tabs, and in fixture scenes.
+    private let tourAllowed: Bool
 
-    init(selection: StackTab = .jobs) {
+    init(selection: StackTab = .jobs, tourAllowed: Bool = false) {
         _selection = State(initialValue: selection)
         _visited = State(initialValue: [selection])
+        self.tourAllowed = tourAllowed
+    }
+
+    private func offerTour() {
+        let user = store.account.userID
+        guard tourAllowed, !user.isEmpty, !StackTour.isDismissed(user, in: dismissedTours),
+              !showProfile, agentTask == nil else { return }
+        showTour = true
     }
 
     var body: some View {
@@ -164,6 +176,15 @@ struct MainTabs: View {
         .sheet(item: $agentTask, onDismiss: openDeferredResumeRoute) { target in
             AgentTaskSheet(taskID: target.id).environment(store).replayable()
         }
+        .sheet(isPresented: $showTour, onDismiss: {
+            // Closing by any route, including a swipe, counts as seen. Reopen it from Profile.
+            dismissedTours = StackTour.dismissing(store.account.userID, in: dismissedTours)
+        }) {
+            HowStackWorksView { showTour = false }
+        }
+        .onAppear(perform: offerTour)
+        .onChange(of: tourAllowed) { _, _ in offerTour() }
+        .onChange(of: store.account.userID) { _, _ in offerTour() }
         .onReceive(NotificationCenter.default.publisher(for: .stackNavigate)) { note in
             guard let destination = note.userInfo?["destination"] as? String else { return }
             go(to: destination)

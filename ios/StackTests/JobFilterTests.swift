@@ -46,6 +46,36 @@ final class JobFilterTests: XCTestCase {
         XCTAssertFalse(value.entryLevelActive)
     }
 
+    func testRemotePickSetsOnlyModesAndTogglesOff() {
+        var value = search(query: "Data analyst", filters: [
+            "modes": ["Hybrid", "On-site"], "levels": ["Internship"], "salary_min": 60000, "sort": "newest", "future_key": 3,
+        ])
+        XCTAssertFalse(value.remoteActive)
+        let on = value.togglingRemote()
+        XCTAssertEqual(on.query, "Data analyst")
+        XCTAssertEqual(on.filters["modes"].strings, ["Remote"])
+        XCTAssertEqual(on.filters["levels"].strings, ["Internship"])
+        XCTAssertEqual(on.filters["salary_min"].int, 60000)
+        XCTAssertEqual(on.filters["sort"].string, "newest")
+        XCTAssertEqual(on.filters["future_key"].int, 3)
+        value.filters = on.filters
+        XCTAssertTrue(value.remoteActive)
+        XCTAssertFalse(value.entryLevelActive)
+        let off = value.togglingRemote()
+        XCTAssertTrue(off.filters["modes"].isNull, "off clears the override so the profile applies again")
+        XCTAssertEqual(off.filters["levels"].strings, ["Internship"])
+        XCTAssertEqual(off.filters["salary_min"].int, 60000)
+    }
+
+    func testRemotePickFollowsProfileArrangement() {
+        // The server drops an override equal to the profile, so a saved Remote search can arrive without one.
+        let profileRemote = search(criteria: ["modes": ["Remote"]])
+        XCTAssertTrue(profileRemote.remoteActive)
+        XCTAssertEqual(profileRemote.togglingRemote().filters["modes"].strings, [], "off must widen the search, not reapply Remote")
+        XCTAssertFalse(search(criteria: ["modes": ["Remote", "Hybrid"]]).remoteActive)
+        XCTAssertFalse(search(filters: ["modes": []], criteria: ["modes": ["Remote"]]).remoteActive)
+    }
+
     func testActiveFiltersDescribeSavedChoicesAndRemovalIsTargeted() {
         let value = search(query: "Software engineer", filters: [
             "levels": ["Entry-level"], "employment_types": ["Full-time"], "confirmed_level": true,

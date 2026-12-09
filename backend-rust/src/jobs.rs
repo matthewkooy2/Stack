@@ -268,10 +268,12 @@ fn swipe(db: &Connection, owner: &str, a: &Value) -> Result<Value> {
     let Some(mut job) = job.filter(|_| matches!(action, "apply" | "pass")) else {
         return Ok(error("Invalid job or action."));
     };
-    if !demo && (job["active"] != true || job["stale"] == true) {
-        return Ok(error(
-            "This listing is no longer verified active. Refresh your search.",
-        ));
+    // Passing on a closed listing still records the pass so it leaves the deck; only saving is refused.
+    if !demo && (job["active"] != true || job["stale"] == true) && action == "apply" {
+        return Ok(json!({
+            "error": "That listing closed, so it was removed from your deck.",
+            "code": "listing_inactive",
+        }));
     }
     if get(db, owner, "decision", id)?.is_none() {
         put(
@@ -663,6 +665,42 @@ mod tests {
         drop(writer);
         drop(reader);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn cached_feed_drops_unverified_listings_and_swipes_on_closed_ones_resolve() {
+        let db = database();
+        let id = |i: u32| format!("job_{i:032x}");
+        for i in 0..3 {
+            let row = json!({"id":id(i),"country":"US","title":"Software Engineer","company":"Synthetic","source_id":"synthetic-board","location":"United States","active":true,"stale":false,
+                "expires_at":0,"checked_at":now(),"demo":false,"description":"Design software systems.","posted_at":1000+i,"mode":"Remote"});
+            db.execute("INSERT INTO catalog_jobs VALUES(?,?)", params![id(i), row.to_string()]).unwrap();
+        }
+        let ids = |feed: &Value| -> Vec<String> {
+            feed["jobs"].as_array().unwrap().iter().map(|j| string(j, "id").to_owned()).collect()
+        };
+        let first = run(&db, "alice", "job_feed", json!({}));
+        assert_eq!(ids(&first).len(), 3);
+        // A week passing without verification changes no catalog row, so the cached ranking survives it.
+        db.execute_batch("DROP TRIGGER catalog_update").unwrap();
+        db.execute("UPDATE catalog_jobs SET data=json_set(data,'$.checked_at',?) WHERE id=?", params![now() - 8.0 * 86400.0, id(1)]).unwrap();
+        let again = run(&db, "alice", "job_feed", json!({}));
+        assert_eq!(again["computed_at"], first["computed_at"], "served from the cached ranking");
+        assert!(!ids(&again).contains(&id(1)));
+        assert_eq!(ids(&again).len(), 2);
+        // A deck the app already holds can still offer a listing the sweep has since withdrawn.
+        db.execute("UPDATE catalog_jobs SET data=json_set(data,'$.active',json('false')) WHERE id=?", [id(0)]).unwrap();
+        for stale in [id(0), id(1)] {
+            let refused = run(&db, "alice", "swipe", json!({"job_id":stale,"action":"apply"}));
+            assert_eq!(refused["code"], "listing_inactive");
+            assert!(refused["error"].is_string());
+        }
+        let passed = run(&db, "alice", "swipe", json!({"job_id":id(0),"action":"pass"}));
+        assert!(passed.get("error").is_none());
+        assert!(passed["decisions"].as_array().unwrap().iter().any(|d| d["job_id"] == id(0).as_str()));
+        assert!(passed["applications"].as_array().unwrap().is_empty());
+        let saved = run(&db, "alice", "swipe", json!({"job_id":id(2),"action":"apply"}));
+        assert_eq!(saved["applications"].as_array().unwrap().len(), 1);
     }
 
     #[test]

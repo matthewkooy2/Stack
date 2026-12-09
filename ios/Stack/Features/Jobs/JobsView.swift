@@ -424,6 +424,7 @@ struct JobsView: View {
               deck.first?.id == job.id else { return }
         commitDecision()
         saveTask = nil
+        banner = ""
         leavingID = job.id
         let generation = store.sessionGeneration
         withAnimation(reduceMotion ? nil : flyOff, completionCriteria: .logicallyComplete) {
@@ -480,14 +481,22 @@ struct JobsView: View {
         undoTimer = nil
         guard pending.generation == store.sessionGeneration, store.phase == .ready else { return nil }
         let task = Task {
-            let saved = await store.swipe(jobID: pending.job.id, save: pending.save)
+            let outcome = await store.swipe(jobID: pending.job.id, save: pending.save)
             guard pending.generation == store.sessionGeneration else { return false }
-            if !saved {
+            switch outcome {
+            case .recorded:
+                return true
+            case .closed(let message):
+                // Retrying can never succeed, so the card stays out of the deck instead of returning to the top.
+                if savedJob?.id == pending.job.id { savedJob = nil }
+                banner = message
+                return false
+            case .failed:
                 if savedJob?.id == pending.job.id { savedJob = nil }
                 withAnimation(reduceMotion ? nil : Motion.release) { _ = hidden.remove(pending.job.id) }
                 feed.loadError = store.error.isEmpty ? "Couldn\u{2019}t save. Try again" : store.error
+                return false
             }
-            return saved
         }
         if pending.save { saveTask = task }
         return task

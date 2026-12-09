@@ -117,7 +117,18 @@ function Jobs({snapshot, onSnapshot, onNavigate, active, refreshTick}) {
  const jobs = (feed?.jobs || []).filter(j => !decisions.has(j.id));
  const job = jobs[0];
  const update = (key, value) => { dirty.current = true; setFilters(f => ({...f, [key]: value})); };
- async function decide(action) { await task.perform(async () => { onSnapshot(await rpc('swipe', {job_id: job.id, action})); setDetail(null); }, action === 'apply' ? 'Saved to Applications. Apply on the employer site when you’re ready.' : 'Passed. Your next role is ready.'); }
+ async function decide(action) {
+  const id = job.id;
+  await task.perform(async () => {
+   try { onSnapshot(await rpc('swipe', {job_id: id, action})); }
+   catch (e) {
+    // A closed listing can never be saved, so it leaves the deck instead of staying on top.
+    if (e.code === 'listing_inactive') { setFeed(f => f && {...f, jobs: f.jobs.filter(j => j.id !== id)}); setDetail(null); }
+    throw e;
+   }
+   setDetail(null);
+  }, action === 'apply' ? 'Saved to Applications. Apply on the employer site when you’re ready.' : 'Passed. Your next role is ready.');
+ }
  const effective = feed?.criteria || {};
  return h('section', {'aria-label': 'Find jobs', className: 'jobs-layout'},
   h('form', {className: 'search-panel' + (searchOpen ? ' expanded' : ''), onSubmit: e => { e.preventDefault(); search(); }}, h('h2', {}, 'Your search'), button(h(React.Fragment, {}, h('span', {}, 'Search & filters'), h('span', {className: 'caption'}, effective.roles || 'All professions')), () => setSearchOpen(v => !v), {className: 'mobile-search-toggle', 'aria-expanded': searchOpen}), h('div', {className: 'search-fields'}, h(Field, {label: 'Role or keywords', value: query, placeholder: effective.roles || 'Use your profile preferences', maxLength: 160, onChange: changeQuery}),

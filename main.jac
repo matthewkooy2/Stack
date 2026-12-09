@@ -593,7 +593,8 @@ def:priv swipe(job_id: str, action: str, start_agent: bool = False) -> dict[str,
         _profile();
         job=_catalog_job(job_id); demo=job_id in [j["id"] for j in JOBS];
         if action not in ["pass","apply"] or (not job and not demo) { return _error("Invalid job or action."); }
-        if not demo and (not job.get("active") or job.get("stale")) { return _error("This listing is no longer verified active. Refresh your search."); }
+        # Passing on a closed listing still records the pass so it leaves the deck; only saving is refused.
+        if not demo and action == "apply" and (not job.get("active") or job.get("stale")) { return {"error": "That listing closed, so it was removed from your deck.", "code": "listing_inactive"}; }
         for d in [root -->][?:Decision] { if d.job_id == job_id { return bootstrap(); } }
         root ++> Decision(job_id=job_id, action=action);
         if action == "apply" {

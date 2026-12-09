@@ -22,7 +22,7 @@ export async function request(path, body, authenticated=true) {
     return result.data;
   } catch(error) { throw trace.fail(error,response); }
 }
-export async function rpc(name,args={}){const result=(await request('/function/'+name,args)).result;if(result?.error)throw new Error(result.error);return result;}
+export async function rpc(name,args={}){const result=(await request('/function/'+name,args)).result;if(result?.error){const failure=new Error(result.error);failure.code=result.code||'';throw failure;}return result;}
 export async function login(username,password,signup=false){
   const identity={type:'username',value:username.trim().toLowerCase()},credential={type:'password',password};
   const result=await request(signup?'/user/register':'/user/login',signup?{identities:[identity],credential}:{identity,credential},false);

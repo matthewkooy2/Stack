@@ -3,6 +3,14 @@ import Observation
 import UIKit
 import UserNotifications
 
+/// What became of a save or pass on a job card.
+enum SwipeOutcome: Equatable {
+    case recorded
+    /// The listing closed after the deck was loaded, so it can never be saved; the message says so.
+    case closed(String)
+    case failed
+}
+
 /// The signed-in account and the actions that change it. Every mutation returns a fresh snapshot,
 /// which replaces `account`, so views only ever render what the server last confirmed.
 @MainActor
@@ -268,24 +276,26 @@ final class AppStore {
     }
 
     /// Saves (`apply`) or passes a job. Swipes run one after another so quick successive swipes all land.
-    func swipe(jobID: String, save: Bool) async -> Bool {
-        guard phase == .ready, !busy else { return false }
+    func swipe(jobID: String, save: Bool) async -> SwipeOutcome {
+        guard phase == .ready, !busy else { return .failed }
         let generation = sessionGeneration
         let previous = swipeChain
         pendingSwipes += 1
         epoch += 1
-        let task = Task { [self] () -> Bool in
+        let task = Task { [self] () -> SwipeOutcome in
             await previous?.value
-            guard generation == sessionGeneration, phase == .ready, !Task.isCancelled else { return false }
+            guard generation == sessionGeneration, phase == .ready, !Task.isCancelled else { return .failed }
             defer { if generation == sessionGeneration { pendingSwipes -= 1 } }
             do {
                 let snapshot = try await api.call("swipe", ["job_id": .string(jobID), "action": save ? "apply" : "pass"])
-                guard generation == sessionGeneration, phase == .ready, !Task.isCancelled else { return false }
+                guard generation == sessionGeneration, phase == .ready, !Task.isCancelled else { return .failed }
                 account = AccountState(raw: snapshot)
-                return true
+                return .recorded
+            } catch let failure as APIError where failure.code == "listing_inactive" {
+                return .closed(failure.message)
             } catch {
                 if generation == sessionGeneration { fail(error) }
-                return false
+                return .failed
             }
         }
         swipeChain = Task { _ = await task.value }

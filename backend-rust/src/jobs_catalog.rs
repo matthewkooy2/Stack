@@ -200,6 +200,14 @@ pub(super) fn preferences(previous: &Value, changes: &Value, mode: &str) -> Resu
     compute(&json!({"op":"preferences","prefs":p}), None)
 }
 
+/// Whether a listing can still be saved: open, unexpired and verified within the week, as `FRESH` requires.
+fn open(job: &Value, at: f64) -> bool {
+    let expires = job["expires_at"].as_f64().unwrap_or_default();
+    job["active"] == true
+        && (expires == 0.0 || expires > at)
+        && job["checked_at"].as_f64().unwrap_or_default() >= at - 604800.0
+}
+
 pub(super) fn listing(db: &Connection, id: &str) -> Result<Option<Value>> {
     let raw = db
         .query_row(
@@ -451,10 +459,14 @@ fn page(db: &Connection, owner: &str, slot: u8, cursor: &str, mut result: Value)
         p
     };
     let mut stmt=db.prepare_cached("SELECT cursor,card FROM job_match_cards WHERE owner=? AND slot=? AND position>? ORDER BY position LIMIT 26")?;
+    // The ranking is cached until the search changes, so listings that closed or went unverified
+    // since then are dropped here rather than offered and refused on swipe.
+    let mut listed = db.prepare_cached("SELECT data FROM public_catalog_jobs WHERE id=?")?;
     let mut rows = stmt.query(params![owner, slot, start])?;
     let mut cards = Vec::new();
     let mut last = String::new();
     let mut next = String::new();
+    let at = now();
     for i in 0..26 {
         let Some(row) = rows.next()? else { break };
         if i == 25 {
@@ -463,11 +475,14 @@ fn page(db: &Connection, owner: &str, slot: u8, cursor: &str, mut result: Value)
         }
         last = row.get(0)?;
         let card = decode(row.get(1)?)?;
-        let expires = card["expires_at"].as_f64().unwrap_or_default();
-        if expires == 0.0 || expires > now() {
+        let id = card["_ranked"]["id"].as_str().or(card["id"].as_str()).unwrap_or_default();
+        let raw: Option<String> = listed.query_row([id], |r| r.get(0)).optional()?;
+        if raw.map(decode).transpose()?.is_some_and(|job| open(&job, at)) {
             cards.push(card);
         }
     }
+    drop(rows);
+    drop(listed);
     render_cards(db, &mut cards, &result["criteria"]["location"])?;
     result["employer_logos"] = brand_cards(db, &mut cards)?;
     result["jobs"] = json!(cards);

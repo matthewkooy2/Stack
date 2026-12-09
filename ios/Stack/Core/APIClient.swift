@@ -51,6 +51,8 @@ struct APIError: LocalizedError {
     let message: String
     var status: Int = 0
     var failureCategory: String? = nil
+    /// A machine-readable reason the server gave alongside the message, such as `listing_inactive`.
+    var code: String = ""
     var errorDescription: String? { message }
     var isUnauthorized: Bool { status == 401 }
 }
@@ -162,7 +164,7 @@ final class APIClient {
         let result = data["result"]
         if result["kind"].string == "linkedin" { linkedinTasks.insert(result["id"].string) }
         if case .string(let message) = result["error"], !message.isEmpty {
-            throw APIError(message: message, failureCategory: "Stack API response")
+            throw APIError(message: message, failureCategory: "Stack API response", code: result["code"].string)
         }
         return result
     }

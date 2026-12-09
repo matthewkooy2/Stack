@@ -420,6 +420,38 @@ final class AppStoreSessionTests: XCTestCase {
         await store.signOut()
     }
 
+    func testSwipeOnAClosedListingIsReportedApartFromOtherFailures() async {
+        let store = store()
+        store.api.adopt(token: "saved-session")
+        func answer(swipe: JSON) {
+            StubProtocol.handler = { request in
+                switch request.url?.path {
+                case "/function/agent_admission": return (200, envelope(["admitted": true]))
+                case "/function/bootstrap": return (200, envelope(["user_id": "existing-root"]))
+                case "/function/swipe": return (200, envelope(swipe))
+                default: return (404, Data())
+                }
+            }
+        }
+        answer(swipe: ["error": "That listing closed, so it was removed from your deck.", "code": "listing_inactive"])
+        await store.start()
+        XCTAssertEqual(store.phase, .ready)
+        let closed = await store.swipe(jobID: "job_1", save: true)
+        XCTAssertEqual(closed, .closed("That listing closed, so it was removed from your deck."))
+        XCTAssertTrue(store.error.isEmpty, "a closed listing is not an app failure")
+
+        answer(swipe: ["error": "Invalid job or action."])
+        let failed = await store.swipe(jobID: "job_2", save: true)
+        XCTAssertEqual(failed, .failed)
+        XCTAssertEqual(store.error, "Invalid job or action.")
+
+        answer(swipe: ["user_id": "existing-root", "decisions": [["job_id": "job_1", "action": "pass"]]])
+        let recorded = await store.swipe(jobID: "job_1", save: false)
+        XCTAssertEqual(recorded, .recorded)
+        XCTAssertTrue(store.account.decidedJobIDs.contains("job_1"))
+        await store.signOut()
+    }
+
     func testFailedStartupCanRetryWithTheSameSession() async {
         let store = store()
         store.api.adopt(token: "saved-session")

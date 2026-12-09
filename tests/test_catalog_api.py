@@ -30,7 +30,7 @@ class CatalogAPI(unittest.TestCase):
     cls.url='https://example.com/stack-tests/'+cls.label;cls.source=career(cls.url);cls.source_id=cls.source['id']
     cls.jobs=[normalize({'title':cls.label+' Nurse '+str(i),'company':'Temporary API test','url':cls.url+'/'+str(i),'country':'US','location':'Detroit, MI','description':'Test fixture, removed at end.','posted_at':(time.time()-i*86400 if i<27 else 0),'compensation':{'min':30,'max':45,'unit':'hour','currency':'USD'}},cls.source) for i in range(30)]
     cls.expired=normalize({'title':cls.label+' Expired','company':'Temporary API test','url':cls.url+'/expired','country':'US','expires_at':time.time()-100},cls.source)
-    cls.run=sweep(cls.source,[{'jobs':cls.jobs+[cls.expired]}])
+    cls.sweep_run=sweep(cls.source,[{'jobs':cls.jobs+[cls.expired]}])
  @classmethod
  def tearDownClass(cls):worker('discovery_manage',id=cls.source_id,action='purge')
  def test_01_auth_service_boundary(self):
@@ -71,7 +71,12 @@ class CatalogAPI(unittest.TestCase):
     # $30-45/hour is at most $93,600/year at 2,080 hours.
     self.assertTrue(rpc(self.a,'search_jobs',query=self.label,filters={'salary_min':90000,'salary_period':'year'})['jobs'])
     self.assertFalse(rpc(self.a,'search_jobs',query=self.label,filters={'salary_min':100000,'salary_period':'year'})['jobs'])
-    self.assertIn('error',rpc(self.a,'swipe',job_id=self.expired['id'],action='apply'))
+    refused=rpc(self.a,'swipe',job_id=self.expired['id'],action='apply')
+    self.assertIn('error',refused);self.assertEqual(refused.get('code'),'listing_inactive')
+    # Passing on a closed listing is recorded so it leaves the deck instead of returning on refresh.
+    passed=rpc(self.a,'swipe',job_id=self.expired['id'],action='pass')
+    self.assertNotIn('error',passed);self.assertIn(self.expired['id'],[d['job_id'] for d in passed['decisions']])
+    self.assertNotIn(self.expired['id'],[a['job_id'] for a in passed['applications']])
     job_id=self.jobs[0]['id']
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(lambda _:rpc(self.a,'swipe',job_id=job_id,action='apply'),range(4)))
@@ -89,7 +94,7 @@ class CatalogAPI(unittest.TestCase):
     self.assertEqual(rpc(self.a,'bootstrap')['saved_search']['query'],'Registered Nurse')
     self.assertEqual(rpc(self.b,'bootstrap')['saved_search'],{})
  def test_05_finished_sweep_rejects_late_pages(self):
-    with self.assertRaises(RuntimeError):worker('jobs_sweep_source',run=self.run,id=self.source_id,jobs=[],complete=True)
+    with self.assertRaises(RuntimeError):worker('jobs_sweep_source',run=self.sweep_run,id=self.source_id,jobs=[],complete=True)
  def test_06_failed_or_partial_source_does_not_close_jobs(self):
     sweep(self.source,'Source returned HTTP 503.')
     self.assertTrue(rpc(self.a,'get_job',id=self.jobs[0]['id'])['active'])

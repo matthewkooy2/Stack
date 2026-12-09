@@ -172,6 +172,63 @@ class DetailsContract(unittest.TestCase):
                     if value:
                         self.assertEqual(D.reconstruct(original, key), value, key)
 
+    def test_comma_headers_spaced_entries_and_combined_headings(self):
+        # Fictional one-line "Company, Title, City, ST    dates" headers with tight bullets
+        # and a little extra space before each entry, as common LaTeX templates produce.
+        rows, y = [], 40
+
+        def row(text, x=36, gap=13):
+            nonlocal y
+            y += gap
+            rows.append((x, y, text))
+
+        def entry(header, dates, bullets):
+            row(header, gap=18)
+            if dates:
+                rows.append((470, y, dates))
+            for text in bullets:
+                row('• ' + text)
+
+        row('Riley Sample', x=250)
+        row('EDUCATION', gap=18)
+        entry('Fictional State University, Lakeview, MI', 'Aug 2019 - May 2023', [])
+        row('BS in Computing')
+        row('Relevant Courses: Databases, Operating Systems, Networks')
+        row('WORK EXPERIENCE', gap=18)
+        entry('Northwind Labs, Software Engineer Intern, Remote', 'Jun 2023 - Present',
+              ['Built a reliable import service for partner catalogs and their nightly refresh jobs',
+               'Cut report latency from nine seconds to under one second with a cache layer'])
+        entry('Harbor Systems, Data Analyst, Platform Team , Portland, OR', 'Jan 2022 - May 2022',
+              ['Designed operational reports'])
+        entry('Quill Analytics, Research Intern, Lakeview, MI', 'May 2021 - Aug 2021', ['Wrote survey tooling'])
+        row('PROJECTS', gap=18)
+        entry('Tide Tracker | GitHub Link', '', ['Built a tide prediction dashboard for local harbors and marinas',
+                                                 'Served forecasts from a small API with nightly model refreshes'])
+        entry('Ledger Lite | GitHub Link', '', ['Implemented double-entry bookkeeping'])
+        row('LEADERSHIP EXPERIENCE', gap=18)
+        entry('Campus Robotics Club, Club President, Lakeview, MI', 'Sep 2020 - May 2023', ['Ran weekly build nights'])
+        row('SKILLS AND INTERESTS', gap=18)
+        row('• Languages: Python, Go, SQL')
+        values = D.parse_pdf(L.pdf([rows]))['values']
+        expected = {
+            'educations.0.school': 'Fictional State University', 'educations.0.location': 'Lakeview, MI',
+            'educations.0.degree': 'BS in Computing',
+            'educations.0.descriptions': 'Relevant Courses: Databases, Operating Systems, Networks',
+            'workExperiences.0.company': 'Northwind Labs', 'workExperiences.0.jobTitle': 'Software Engineer Intern',
+            'workExperiences.0.location': 'Remote', 'workExperiences.0.date': 'Jun 2023 - Present',
+            'workExperiences.1.company': 'Harbor Systems',
+            'workExperiences.1.jobTitle': 'Data Analyst, Platform Team', 'workExperiences.1.location': 'Portland, OR',
+            'workExperiences.2.company': 'Quill Analytics', 'workExperiences.2.location': 'Lakeview, MI',
+            'workExperiences.3.company': 'Campus Robotics Club', 'workExperiences.3.jobTitle': 'Club President',
+            'projects.0.project': 'Tide Tracker', 'projects.1.project': 'Ledger Lite',
+            'projects.1.descriptions': 'Implemented double-entry bookkeeping',
+            'skills.descriptions': 'Languages: Python, Go, SQL',
+        }
+        self.assertEqual({key: values.get(key) for key in expected}, expected)
+        self.assertEqual(values['projects.0.descriptions'].count('\n'), 1)
+        self.assertNotIn('workExperiences.4.company', values)
+        self.assertNotIn('projects.2.project', values)
+
 
 if __name__ == '__main__':
     unittest.main()

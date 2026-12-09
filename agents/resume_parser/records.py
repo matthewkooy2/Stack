@@ -15,14 +15,22 @@ DEGREE = re.compile(r'\b(?:bachelor|master|associate|doctor|diploma|certificate|
                     r'B\.?Sc\.?|M\.?Sc\.?|B\.?A\.?|M\.?A\.?|B\.?S\.?|M\.?S\.?|Ph\.?D\.?)\b', re.I)
 ROLE = re.compile(r'\b(?:engineer|developer|manager|analyst|designer|intern|director|'
                   r'consultant|assistant|specialist|scientist|founder|officer|architect|'
-                  r'technician|coordinator|administrator|professor|teacher|lead)\b', re.I)
+                  r'technician|coordinator|administrator|professor|teacher|lead|'
+                  r'president|treasurer|secretary|chair)\b', re.I)
 COMPANY = re.compile(r'\b(?:labs?|systems|university|college|inc|llc|ltd|group|corp|company)\b', re.I)
 ACTION = re.compile(r'^(?:built|developed|led|created|designed|implemented|managed|'
                     r'improved|maintained|delivered|worked|supported|conducted|wrote|'
                     r'presented|contributed|collaborated|explored|communicate|assess|'
                     r'maintain|published|used|visualized|achieved|responsible)\b', re.I)
-LOCATION = re.compile(r'^[^\d|<>:]{2,70},\s*(?:[A-Z]{2}|Canada|United Kingdom|United States|Australia)$')
+# One place name and one region: "Ann Arbor, MI", not "Acme, Engineer, Ann Arbor, MI".
+LOCATION = re.compile(r'^[^\d|<>:,]{2,40},\s*(?:[A-Z]{2}|Canada|United Kingdom|United States|Australia)$')
+REMOTE = re.compile(r'remote|hybrid|on-?site', re.I)
+LINK_LABEL = re.compile(r'(?:github|live|demo|project|website)?\s*link', re.I)
 GPA = re.compile(r'\b(?:cumulative\s+)?GPA\s*:?\s*(\d{1,2}(?:\.\d+)?(?:\s*/\s*\d{1,2}(?:\.\d+)?)?)', re.I)
+
+
+def is_location(text):
+    return bool(LOCATION.fullmatch(text)) and not ROLE.search(text) and not SCHOOL.search(text)
 
 
 @dataclass(frozen=True)
@@ -96,6 +104,51 @@ def parts(piece, spans):
     return [item for a, b in zip(ordered, ordered[1:])
             if (item := Slice(piece.line, a, b).trim()).text
             and item.text not in ('|', '-', '–', '—', 'at')]
+
+
+def comma_fields(cell, kind):
+    """Split a "Company, Title, City, ST" or "School, City, ST" header cell.
+
+    Returns (field, slice) pairs, or None when the cell lacks the role or school
+    cue that makes the split reliable. Every value is a literal slice of the cell.
+    """
+    separators = list(re.finditer(r',', cell.text))
+    if not separators:
+        return None
+    starts = [0] + [m.end() for m in separators]
+    ends = [m.start() for m in separators] + [len(cell.text)]
+    segments = [cell.sub(a, b).trim() for a, b in zip(starts, ends)]
+    if not all(s.text for s in segments):
+        return None
+    location = None
+    if REMOTE.fullmatch(segments[-1].text):
+        location = len(segments) - 1
+    elif len(segments) >= 2:
+        pair = Slice(cell.line, segments[-2].start, segments[-1].end)
+        if is_location(pair.text):
+            location = len(segments) - 2
+    head = segments[:location] if location is not None else segments
+    if not head:
+        return None
+    span = lambda first, last: Slice(cell.line, first.start, last.end)
+    fields = []
+    if kind == 'education':
+        if location is None or not any(SCHOOL.search(s.text) for s in head):
+            return None
+        fields.append(('school', span(head[0], head[-1])))
+    else:
+        role = next((i for i, s in enumerate(head) if ROLE.search(s.text)), None)
+        if role is None or (len(head) == 1 and location is None):
+            return None
+        if role:
+            fields += [('company', span(head[0], head[role - 1])), ('jobTitle', span(head[role], head[-1]))]
+        else:
+            fields.append(('jobTitle', head[0]))
+            if len(head) > 1:
+                fields.append(('company', span(head[1], head[-1])))
+    if location is not None:
+        fields.append(('location', span(segments[location], segments[-1])))
+    return fields
 
 
 def date_and_body(piece):
@@ -202,7 +255,7 @@ class RecordBuilder:
             elif line['page'] == 1 and line['y'] < first_section_y:
                 for cell in parts(piece, self.spans):
                     match = re.match(r'\s*Location\s*:\s*(.+)', cell.text, re.I)
-                    if (match or LOCATION.fullmatch(cell.text)) and not profile['location']:
+                    if (match or is_location(cell.text)) and not profile['location']:
                         if match:
                             cell = cell.sub(*match.span(1))
                         self.put(profile, 'location', [cell], '/resume/profile', .65, 'header location')
@@ -232,6 +285,11 @@ class RecordBuilder:
         for line in rows:
             edge = self.extent(line)[1]
             right_edge[(line['page'], line['region'])] = max(edge, right_edge.get((line['page'], line['region']), 0.0))
+        # Wrapped lines keep the section's ordinary line spacing; a new entry usually
+        # sits after extra space. Without enough lines to tell, spacing is not used.
+        gaps = sorted(b['y'] - a['y'] for a, b in zip(rows, rows[1:])
+                      if (a['page'], a['region']) == (b['page'], b['region']) and b['y'] > a['y'])
+        typical = gaps[len(gaps) // 2] if len(gaps) >= 4 else None
         for index, line in enumerate(rows):
             current_region = (line['page'], line['region'])
             if (region and current_region[1] != region[1]) or line['isHeading']:
@@ -243,8 +301,9 @@ class RecordBuilder:
             bullet = bool(BULLET.match(piece.text))
             action = bool(ACTION.match(piece.text))
             gap = line['y'] - previous['y'] if previous else 0
+            spaced = typical is not None and gap > typical * 1.25
             if (record and open_description is not None and record['descriptions'] and not bullet and not action
-                    and not DATE_RANGE.search(piece.text)
+                    and not DATE_RANGE.search(piece.text) and not spaced
                     and gap <= max(18, line['height'] * 1.4)):
                 left, right = self.extent(open_description)
                 previous_full = right >= right_edge[current_region] - 0.12 * max(1.0, right_edge[current_region] - left)
@@ -278,7 +337,7 @@ class RecordBuilder:
                     short_title = (len(piece.text.split()) <= 8 and piece.text[:1].isupper()
                                    and not re.search(r'[.!?;,]$', piece.text))
                     new = bool(record['project'] and (date or gap > max(18, line['height'] * 1.4)
-                                                      or (after_sentence and short_title)))
+                                                      or ((after_sentence or spaced) and short_title)))
             if new:
                 record, path = self.new_record(kind)
             header = not (bullet or action) and (new or not record['descriptions'] or role or school)
@@ -294,7 +353,12 @@ class RecordBuilder:
                 cells.append(date)  # Conflicting dates stay visible for review.
             if kind == 'projects':
                 if not record['project']:
-                    self.put(record, 'project', remaining, path)
+                    # "Name | GitHub Link": the link label is not part of the name.
+                    named = [c for c in cells if not LINK_LABEL.fullmatch(c.text)]
+                    if named and len(named) < len(cells):
+                        self.put(record, 'project', named, path, separator=' | ')
+                    else:
+                        self.put(record, 'project', remaining, path)
                 else:
                     self.describe(record, piece, path, continuation=True)
                     open_description = None if re.search(r'[.!?;:]$', piece.text) else line
@@ -314,7 +378,12 @@ class RecordBuilder:
                             else:
                                 self.describe(record, leftover, path)
                     continue
-                if LOCATION.fullmatch(cell.text) and not record['location']:
+                fields = comma_fields(cell, kind)
+                if fields and not any(record[name] for name, _ in fields):
+                    for name, value in fields:
+                        self.put(record, name, [value], path, .6, 'comma-separated header field')
+                    continue
+                if is_location(cell.text) and not record['location']:
                     key = 'location'
                 elif kind == 'education':
                     if DEGREE.search(cell.text) and not record['degree']:

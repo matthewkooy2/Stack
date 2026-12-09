@@ -6,19 +6,32 @@ from .records import LOCATION, build_records
 
 HEADINGS = {
     'education': ('education', 'academic background', 'qualifications'),
-    'employment': ('experience', 'work experience', 'employment', 'professional experience', 'work history'),
+    # Leadership and activities entries share the employer, role, date and bullets shape.
+    'employment': ('experience', 'work experience', 'employment', 'professional experience', 'work history',
+                   'leadership', 'leadership experience', 'activities', 'extracurricular activities'),
     'projects': ('projects', 'selected projects', 'personal projects'),
     'skills': ('skills', 'technical skills', 'technologies', 'competencies'),
     'unclassified': ('summary', 'profile', 'interests', 'awards', 'certifications', 'publications', 'volunteering'),
 }
+# "Skills and Interests" or "Leadership & Activities" is named by its first part.
+COMBINED = re.compile(r'\s+(?:and|&)\s+')
 EMAIL = re.compile(r"(?<![\w.!#$%&'*+/=?^`{|}~-])[\w.!#$%&'*+/=?^`{|}~-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}(?![\w.-])", re.UNICODE)
 URL = re.compile(r'(?:https?://|www\.|(?:linkedin|github)\.com/)[^\s<>]{1,2048}', re.I)
 PHONE = re.compile(r'(?<!\w)(?:\+\d{1,3}[ .-]?)?(?:\(\d{2,4}\)|\d{2,4})[ .-]\d{3,4}[ .-]\d{3,4}(?!\w)')
 
 
 def heading(text):
-    value = text.strip().rstrip(':').casefold()
-    return next((kind for kind, names in HEADINGS.items() if value in names), None)
+    value = text.strip().rstrip(':').strip().casefold()
+    if len(value) > 60:
+        return None
+    names = [value]
+    if len(value.split()) <= 5:  # a heading, not a sentence that starts with one
+        names.append(COMBINED.split(value, maxsplit=1)[0])
+    for name in names:
+        kind = next((kind for kind, names in HEADINGS.items() if name in names), None)
+        if kind:
+            return kind
+    return None
 
 
 def candidate(value, lines, confidence, reason):

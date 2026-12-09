@@ -18,10 +18,13 @@ def process(work: dict[str, any], token: str) -> dict[str, any] {
             import from agents.resume_model { SCHEMA, SYSTEM, apply }
             import from agents.contracts { config }
             import agents.local_model as local_model;
+            import agents.claude_model as claude_model;
             result["records"]=import_records(work["name"],raw);
             details=parse_details(work["name"],raw);
             def received(raw: any, format: any) -> None { ; }
-            model=local_model.complete("resume",SYSTEM,str(details["text"]),SCHEMA as dict[str, any],config("local"),received);
+            api=config();
+            if api["provider"]=="anthropic" { model=claude_model.complete("resume",SYSTEM,str(details["text"]),SCHEMA as dict[str, any],api,received); }
+            else { model=local_model.complete("resume",SYSTEM,str(details["text"]),SCHEMA as dict[str, any],config("local"),received); }
             result["details"]=apply(details,local_model.decode(model["text"]),model["model"]);
             result["parse_ms"]=(time.perf_counter()-start)*1000.0;
         } elif work["kind"]=="pdf" {

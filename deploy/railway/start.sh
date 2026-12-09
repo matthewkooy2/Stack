@@ -2,6 +2,12 @@
 # One-container Stack for Railway: API, browser gateway, agent worker and a periodic jobs sweep
 # share /opt/stack/storage (a Railway volume). Postgres is a separate Railway service.
 set -euo pipefail
+# Railway mounts volumes as root (RAILWAY_RUN_UID=0): fix ownership once, then run as the image user.
+if [ "$(id -u)" = 0 ]; then
+    chown stack:stack /opt/stack/storage
+    find /opt/stack/storage -xdev ! -user stack -exec chown stack:stack {} +
+    exec setpriv --reuid=stack --regid=stack --init-groups env HOME=/home/stack /bin/bash "$0" "$@"
+fi
 cd /opt/stack
 JAC=/opt/stack/scripts/jac
 mkdir -p storage/agents storage/discovery

@@ -13,7 +13,8 @@ with entry {
     LOCAL_PROVIDERS = {'ollama', 'lmstudio'};
     MODEL_CONTEXT_TOKENS = 32768;
     MODEL_OUTPUT_TOKENS = 6144;
-    PROVIDERS = CLI_PROVIDERS | LOCAL_PROVIDERS | {'openai', 'meta'};
+    API_PROVIDERS = {'openai', 'meta', 'anthropic'};
+    PROVIDERS = CLI_PROVIDERS | LOCAL_PROVIDERS | API_PROVIDERS;
     STEPS = {
         'autofill': ['browser_autofill'],
         'linkedin': ['linkedin_scan', 'linkedin_review'],

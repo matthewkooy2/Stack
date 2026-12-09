@@ -809,7 +809,7 @@ def:priv prep_coach(id: str, data: dict[str, any]) -> dict[str, any] {
     }
     try {
         model_access(c,owner);
-        if c["provider"] not in LOCAL_PROVIDERS { raise ValueError("Practice coaching requires the configured local model."); }
+        if c["provider"] not in LOCAL_PROVIDERS and c["provider"]!="anthropic" { raise ValueError("Practice coaching requires the configured local model."); }
         question=problem(snapshot["problem_id"]);workflow=snapshot["canvas"].get("stack_prep_workflow_v1",{});
         question={**question,"prompt":workflow.get("prompt",question["prompt"])};
         result=coaching_provider.generate("coach",{"session":{"answer":snapshot["answer"]},"problem":question},c,cancellation=cancellation);

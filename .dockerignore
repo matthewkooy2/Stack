@@ -20,6 +20,7 @@
 !web/**
 !deploy/
 !deploy/compose.yaml
+!deploy/railway/start.sh
 **/.env
 **/.env.*
 **/__pycache__

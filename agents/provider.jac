@@ -2,7 +2,7 @@
 import json;
 import os;
 import from uuid { uuid4 }
-import from agents.contracts { CLI_PROVIDERS, LOCAL_PROVIDERS, MODEL_OUTPUT_TOKENS, config, first_party_ai_only, model_context_limit, model_request_size, validate_evidence }
+import from agents.contracts { API_PROVIDERS, CLI_PROVIDERS, LOCAL_PROVIDERS, MODEL_OUTPUT_TOKENS, config, first_party_ai_only, model_context_limit, model_request_size, validate_evidence }
 import from agents.security { http }
 import from agents.local_model { InferenceCancellation }
 import agents.interview as interview;
@@ -160,17 +160,16 @@ def run_with_fallback(c: dict[str, any], attempt: any, observe: any = None,
     if allow_fallback and c['provider'] in LOCAL_PROVIDERS and c.get('fallback_enabled') and not first_party_ai_only() {
         for name in ['codex-cli', 'claude-cli'] { candidates.append({**c, 'provider':name, 'model':''}); }
         api = c.get('fallback_api', {});
-        if api.get('provider') in ['openai', 'meta'] and api.get('model', '').strip() {
+        if api.get('provider') in API_PROVIDERS and api.get('model', '').strip() {
             candidates.append({**c, **api, 'coach_models': {}});
         }
     }
     for (index, candidate) in enumerate(candidates) {
         if cancellation is not None { cancellation.check(); }
         if index and observe { observe('provider_fallback', {'provider':candidate['provider'], 'model':candidate['model']}); }
-        paid_fallback = index > 0 and candidate['provider'] in ['openai', 'meta'];
+        paid_fallback = index > 0 and candidate['provider'] in API_PROVIDERS;
         if paid_fallback {
-            key_name = 'MODEL_API_KEY' if candidate['provider'] == 'meta' else 'OPENAI_API_KEY';
-            if not os.environ.get(key_name) { raise ValueError('The fallback API key is not configured.'); }
+            if not os.environ.get(api_key_name(candidate['provider'])) { raise ValueError('The fallback API key is not configured.'); }
         }
         try {
             return attempt(candidate);
@@ -205,7 +204,7 @@ def _send(step: str, c: dict[str, any], system: str, payload: dict[str, any], sc
     if first_party_ai_only() and provider not in LOCAL_PROVIDERS {
         raise ValueError('This deployment uses only Stack-hosted AI.');
     }
-    if provider in ['openai', 'meta'] and model_request_size(system, payload['input'], schema, c['max_output_tokens']) > model_context_limit(c) {
+    if provider in API_PROVIDERS and model_request_size(system, payload['input'], schema, c['max_output_tokens']) > model_context_limit(c) {
         raise ValueError('This task exceeds the API model context limit. Reduce the input before retrying.');
     }
     result: dict[str, any] = {};
@@ -256,6 +255,13 @@ def _send(step: str, c: dict[str, any], system: str, payload: dict[str, any], sc
             raise ValueError('Muse did not complete this step.');
         }
         text = choice.get('message', {}).get('content', '');
+    } elif (provider == 'anthropic') {
+        import agents.claude_model as claude_model;
+        result = claude_model.send(claude_model.request(c['model'], system, payload['input'], schema, c['max_output_tokens']));
+        if cancellation is not None { cancellation.check(); }
+        received(json.dumps(result, ensure_ascii=False), 'provider_json');
+        if observe { observe("model_response", {"response":result,"reported_models":[result["model"]] if result.get("model") else []}); }
+        text = claude_model.text_of(result, coach);
     } elif (provider == 'openai') {
         result = http(
             'https://api.openai.com/v1/responses',
@@ -278,6 +284,10 @@ def _send(step: str, c: dict[str, any], system: str, payload: dict[str, any], sc
         raise ValueError('Unsupported model provider.');
     }
     return (text, result);
+}
+
+def api_key_name(provider: str) -> str {
+    return {'meta': 'MODEL_API_KEY', 'anthropic': 'ANTHROPIC_API_KEY'}.get(provider, 'OPENAI_API_KEY');
 }
 
 """Memory-grounded tailoring requests (agents.memory_tailoring). That module validates
@@ -356,7 +366,7 @@ def _generate(step: any, context: any, configuration: any, received: any, observ
     c = configuration if (configuration is not None) else config();
     provider = c['provider'];
     if provider not in CLI_PROVIDERS { c = {**c, 'max_output_tokens': min(c['max_output_tokens'], MODEL_OUTPUT_TOKENS)}; }
-    key = os.environ.get('MODEL_API_KEY' if (provider == 'meta') else 'OPENAI_API_KEY');
+    key = os.environ.get(api_key_name(provider));
     if ((provider not in (CLI_PROVIDERS | LOCAL_PROVIDERS)) and ((not key and not (provider == 'openai' and os.environ.get('STACK_STAGING_OPENAI_SOCKET'))) or not c['model'])) {
         raise ValueError('The model provider is not configured.');
     }

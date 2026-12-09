@@ -23,6 +23,10 @@ for _ in $(seq 300); do
     python3 -c "from urllib.request import urlopen; import json; assert json.load(urlopen('http://127.0.0.1:8000/function/health', data=b'{}', timeout=3))['data']['result']['status'] == 'ok'" 2>/dev/null && break
     sleep 2
 done
+# Operator aid: STACK_PRINT_INVITE=1 prints one beta invite to the (private) deploy log.
+if [ "${STACK_PRINT_INVITE:-0}" = 1 ]; then
+    python3 -c "import json,os,urllib.request as u; r=u.Request('http://127.0.0.1:8000/function/agent_invite', json.dumps({'token':os.environ['STACK_AGENT_WORKER_TOKEN']}).encode(), {'content-type':'application/json'}); print('STACK_INVITE', json.load(u.urlopen(r))['data']['result']['invite'], flush=True)" || echo 'invite failed' >&2
+fi
 STACK_GATEWAY_BIND=0.0.0.0 STACK_GATEWAY_PORT="${PORT:-8080}" "$JAC" run --no-serve scripts/gateway-service.jac &
 for _ in $(seq "${STACK_WORKER_REPLICAS:-2}"); do "$JAC" run --no-serve scripts/agent-worker.jac & done
 # Jobs sweep at start, then every STACK_SWEEP_HOURS (default 12).

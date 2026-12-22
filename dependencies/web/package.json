@@ -22,7 +22,7 @@
     "lucide-react-native": "1.48.0"
   },
   "devDependencies": {
-    "vite": "^6.4.1",
+    "vite": "^6.4.6",
     "@vitejs/plugin-react": "^4.7.0",
     "typescript": "^5.3.3",
     "@types/react": "^19.2.0",
